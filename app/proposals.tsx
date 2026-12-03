@@ -1,160 +1,170 @@
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
+  FlatList,
   LayoutAnimation,
-  Linking,
   Modal,
   Platform,
   RefreshControl,
   ScrollView,
   Share,
-  StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
   UIManager,
-  View
+  useWindowDimensions,
+  View,
 } from 'react-native';
-import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
-import Svg, {
-  Circle,
-  Line,
-  Path,
-  Polyline,
-  Rect
-} from 'react-native-svg';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import BottomNav from '../components/BottomNav';
-import { C } from '../constants/colors';
+import { AppIcon } from '../components/ui/Icons';
+import PremiumHeader from '../components/ui/PremiumHeader';
+import ResponsiveContainer from '../components/ui/ResponsiveContainer';
+import { ProposalListSkeleton } from '../components/ui/Skeleton';
+import StatusBadge, { getStatusMeta } from '../components/ui/StatusBadge';
+import { C, SHADOWS } from '../constants/colors';
+import { FONT_DISPLAY, TABULAR_NUMS } from '../constants/typography';
+import {
+  AppGlobalConfig,
+  DEFAULT_APP_CONFIG,
+  fetchAppConfig,
+  getEffectiveFreeLimit,
+} from '../lib/appConfig';
+import {
+  buildProposalShareMessage,
+  buildProposalWhatsappMessage,
+  exportProposalPdf,
+  formatRelativeTime,
+  getValidityStatus,
+  isProActive,
+  openWhatsApp,
+  showAlert,
+} from '../lib/helpers';
 import { supabase } from '../lib/supabase';
 
-// Habilita animações no Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+type StatusFilter = 'all' | 'aguardando' | 'visualizada' | 'fechada' | 'recusada';
 
-
-// ─────────────────────────────────────────
-// ÍCONES SVG
-// ─────────────────────────────────────────
-const IconPlus = ({ color = '#fff', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Line x1={12} y1={5} x2={12} y2={19} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
-    <Line x1={5} y1={12} x2={19} y2={12} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
-  </Svg>
-);
-
-const IconClock = ({ color = C.blue }) => (
-  <Svg width={13} height={13} viewBox="0 0 16 16" fill="none">
-    <Circle cx={8} cy={8} r={6} stroke={color} strokeWidth={2} />
-    <Path d="M8 5v3l2 2" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-);
-
-const IconDoc = ({ size = 24, color = C.blue }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
-    <Path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-    <Polyline points="14 2 14 8 20 8" />
-    <Line x1={16} y1={13} x2={8} y2={13} />
-    <Line x1={16} y1={17} x2={8} y2={17} />
-    <Line x1={10} y1={9} x2={8} y2={9} />
-  </Svg>
-);
-
-const IconLock = ({ color = C.muted, size = 14 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
-    <Rect x={3} y={11} width={18} height={11} rx={2} ry={2} />
-    <Path d="M7 11V7a5 5 0 0110 0v4" />
-  </Svg>
-);
-
-const IconSettings = () => (
-  <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2}>
-    <Circle cx={12} cy={12} r={3} />
-    <Path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z" />
-  </Svg>
-);
-
-const IconClose = () => (
-  <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.5}>
-    <Line x1={18} y1={6} x2={6} y2={18} /><Line x1={6} y1={6} x2={18} y2={18} />
-  </Svg>
-);
-
-
-
-// ─────────────────────────────────────────
-// COMPONENTE PRINCIPAL
-// ─────────────────────────────────────────
+const STATUS_CHIPS: { key: StatusFilter; label: string }[] = [
+  { key: 'all', label: 'Todas' },
+  { key: 'aguardando', label: 'Aguardando' },
+  { key: 'visualizada', label: 'Visualizadas' },
+  { key: 'fechada', label: 'Aprovadas' },
+  { key: 'recusada', label: 'Recusadas' },
+];
 
 export default function ProposalsTab() {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 768;
+
   const [proposals, setProposals] = useState<any[]>([]);
+  const [clientsPhoneMap, setClientsPhoneMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [userPlan, setUserPlan] = useState<string>('free');
   const [profile, setProfile] = useState<any>(null);
+  const [appConfig, setAppConfig] = useState<AppGlobalConfig>(DEFAULT_APP_CONFIG);
 
-  // Swipe / opções
-  const openedRowRef = useRef<any>(null);
+  const swipeableRefs = useRef<Record<string, SwipeableMethods | null>>({});
+  const openedRowIdRef = useRef<string | null>(null);
   const [activeSwipeId, setActiveSwipeId] = useState<string | null>(null);
   const [optionsModalVisible, setOptionsModalVisible] = useState(false);
   const [selectedProposal, setSelectedProposal] = useState<any>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
-  // Filtro
   const [filterMode, setFilterMode] = useState<'geral' | 'clients'>('geral');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  const closeSwipeables = () => {
-    if (openedRowRef.current) {
-      openedRowRef.current.close();
-      openedRowRef.current = null;
-      setActiveSwipeId(null);
+  const proActive = isProActive(profile);
+
+  const closeSwipeables = useCallback(() => {
+    const openedId = openedRowIdRef.current;
+    if (openedId && swipeableRefs.current[openedId]) {
+      swipeableRefs.current[openedId]?.close();
     }
-  };
+    openedRowIdRef.current = null;
+    setActiveSwipeId(null);
+  }, []);
 
-  async function fetchProposals() {
+  const fetchProposals = useCallback(async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      // 1. Busca os dados do usuário
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-
-      if (profileData) {
-        setUserPlan(profileData.plan || 'free');
-        setProfile(profileData);
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) {
+        router.replace('/');
+        return;
       }
 
-      // 2. Busca as propostas (não arquivadas)
-      const { data: proposalsData } = await supabase
-        .from('proposals')
-        .select('*')
-        .eq('user_id', user.id)
-        .neq('status', 'excluida')
-        .eq('is_archived', false)
-        .order('created_at', { ascending: false });
+      const [profileRes, proposalsRes, clientsRes, cfg] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('proposals')
+          .select('*')
+          .eq('user_id', user.id)
+          .neq('status', 'excluida')
+          .eq('is_archived', false)
+          .order('created_at', { ascending: false }),
+        supabase.from('clients').select('id, phone').eq('user_id', user.id),
+        fetchAppConfig(),
+      ]);
 
-      if (proposalsData) setProposals(proposalsData);
+      setAppConfig(cfg);
+      if (profileRes.data) setProfile(profileRes.data);
+      if (proposalsRes.data) setProposals(proposalsRes.data);
+      if (clientsRes.data) {
+        const phoneMap: Record<string, string> = {};
+        clientsRes.data.forEach((c: any) => {
+          if (c.id && c.phone) phoneMap[c.id] = c.phone;
+        });
+        setClientsPhoneMap(phoneMap);
+      }
     } catch (error: any) {
       console.log('Erro ao carregar:', error.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       fetchProposals();
-    }, [])
+    }, [fetchProposals])
   );
+
+  useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let isMounted = true;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const user = session?.user;
+      if (!user || !isMounted) return;
+      channel = supabase
+        .channel(`proposals-live-${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'proposals', filter: `user_id=eq.${user.id}` },
+          () => {
+            fetchProposals();
+          }
+        )
+        .subscribe();
+    });
+
+    return () => {
+      isMounted = false;
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [fetchProposals]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -162,28 +172,38 @@ export default function ProposalsTab() {
   };
 
   const toggleExpand = (id: string) => {
-    if (activeSwipeId) { closeSwipeables(); return; }
+    if (activeSwipeId) {
+      closeSwipeables();
+      return;
+    }
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpandedId(expandedId === id ? null : id);
+    setExpandedId((prev) => (prev === id ? null : id));
   };
 
+  const effectiveFreeLimit = getEffectiveFreeLimit(profile, appConfig);
+
   const handleNewProposal = () => {
-    if (userPlan !== 'pro') {
+    if (!proActive) {
       const startOfMonth = new Date();
       startOfMonth.setDate(1);
       startOfMonth.setHours(0, 0, 0, 0);
+      const propostasEsteMes = proposals.filter((p) => new Date(p.created_at) >= startOfMonth).length;
 
-      const propostasEsteMes = proposals.filter(p => new Date(p.created_at) >= startOfMonth).length;
-
-      if (propostasEsteMes >= 5) {
-        Alert.alert(
-          "Limite Atingido",
-          "Você atingiu o limite de 5 propostas mensais do plano Free. Faça o upgrade para continuar enviando.",
-          [
-            { text: "Cancelar", style: "cancel" },
-            { text: "Ver Planos", onPress: () => router.push('/upgrade' as any) }
-          ]
+      if (propostasEsteMes >= effectiveFreeLimit) {
+        if (Platform.OS === 'web') {
+          const goUpgrade =
+            typeof window !== 'undefined' &&
+            window.confirm(
+              `Você atingiu o limite de ${effectiveFreeLimit} propostas mensais do plano Free. Deseja ver o plano Pro?`
+            );
+          if (goUpgrade) router.push('/upgrade' as any);
+          return;
+        }
+        showAlert(
+          'Limite Atingido',
+          `Você atingiu o limite de ${effectiveFreeLimit} propostas mensais do plano Free. Faça o upgrade para continuar enviando.`
         );
+        router.push('/upgrade' as any);
         return;
       }
     }
@@ -191,46 +211,123 @@ export default function ProposalsTab() {
     router.push('/new-proposal' as any);
   };
 
-  // ── Ações das propostas ──
   const handleArchive = async (id: string) => {
     const backup = proposals;
-    setProposals(prev => prev.filter(p => p.id !== id));
+    setProposals((prev) => prev.filter((p) => p.id !== id));
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setProposals(backup); return; }
-    const { error } = await supabase.from('proposals').update({ is_archived: true }).eq('id', id).eq('user_id', user.id);
-    if (error) { setProposals(backup); Alert.alert('Erro', 'Não foi possível arquivar.'); }
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) {
+      setProposals(backup);
+      return;
+    }
+    const { error } = await supabase
+      .from('proposals')
+      .update({ is_archived: true })
+      .eq('id', id)
+      .eq('user_id', user.id);
+    if (error) {
+      setProposals(backup);
+      showAlert('Erro', 'Não foi possível arquivar.');
+    }
   };
 
-  const handleDelete = async (id: string) => {
-    Alert.alert(
-      'Excluir proposta',
-      'Tem certeza que deseja excluir esta proposta? Esta ação não pode ser desfeita.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Excluir', style: 'destructive', onPress: async () => {
-            const backup = proposals;
-            setProposals(prev => prev.filter(p => p.id !== id));
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) { setProposals(backup); return; }
-            const { error } = await supabase.from('proposals').update({ status: 'excluida', is_archived: true }).eq('id', id).eq('user_id', user.id);
-            if (error) { setProposals(backup); Alert.alert('Erro', 'Não foi possível excluir.'); }
-          }
-        }
-      ]
-    );
-  };
+  const confirmDelete = async () => {
+    const id = deleteConfirmId;
+    if (!id) return;
+    setDeleteConfirmId(null);
 
-  const handleApprove = async (id: string) => {
     const backup = proposals;
-    setProposals(prev => prev.map(p => p.id === id ? { ...p, status: 'fechada' } : p));
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setProposals(backup); return; }
-    const { error } = await supabase.from('proposals').update({ status: 'fechada' }).eq('id', id).eq('user_id', user.id);
-    if (error) { setProposals(backup); Alert.alert('Erro', 'Não foi possível aprovar.'); }
-    else Alert.alert('🎉 Aprovada!', 'Proposta marcada como aprovada com sucesso.');
+    setProposals((prev) => prev.filter((p) => p.id !== id));
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) {
+      setProposals(backup);
+      return;
+    }
+    const { error } = await supabase
+      .from('proposals')
+      .update({ status: 'excluida', is_archived: true })
+      .eq('id', id)
+      .eq('user_id', user.id);
+    if (error) {
+      setProposals(backup);
+      showAlert('Erro', 'Não foi possível excluir.');
+    }
+  };
+
+  const handleStatusChange = async (id: string, nextStatus: 'fechada' | 'recusada') => {
+    const backup = proposals;
+    setProposals((prev) => prev.map((p) => (p.id === id ? { ...p, status: nextStatus } : p)));
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) {
+      setProposals(backup);
+      return;
+    }
+    const { error } = await supabase
+      .from('proposals')
+      .update({ status: nextStatus })
+      .eq('id', id)
+      .eq('user_id', user.id);
+    if (error) {
+      setProposals(backup);
+      showAlert('Erro', 'Não foi possível atualizar o status.');
+    } else if (nextStatus === 'fechada') {
+      showAlert('Aprovada!', 'Proposta marcada como aprovada com sucesso.');
+    }
+  };
+
+  const handleDuplicate = async (item: any) => {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return;
+
+      const copyPayload: Record<string, any> = {
+        user_id: user.id,
+        client_name: `${item.client_name} (Cópia)`,
+        client_id: item.client_id || null,
+        items: item.items || [],
+        value: Number(item.value) || 0,
+        status: 'enviada',
+        is_archived: false,
+        payment_method: item.payment_method || 'PIX / À vista',
+        warranty: item.warranty || '',
+        execution_time: item.execution_time || 'Imediato',
+        notes: item.notes || '',
+        service_type: item.service_type || 'Serviço',
+      };
+
+      let { data: newProp, error } = await supabase
+        .from('proposals')
+        .insert([{ ...copyPayload, validity: item.validity || '7 dias' }])
+        .select('*')
+        .single();
+
+      if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('validity'))) {
+        const retry = await supabase.from('proposals').insert([copyPayload]).select('*').single();
+        newProp = retry.data;
+        error = retry.error;
+      }
+
+      if (error) throw error;
+      if (newProp) {
+        setProposals((prev) => [newProp, ...prev]);
+        router.push(`/edit-proposal/${newProp.id}` as any);
+      }
+    } catch (e: any) {
+      showAlert('Erro', e?.message || 'Não foi possível duplicar a proposta.');
+    }
   };
 
   const openOptions = (item: any) => {
@@ -241,32 +338,41 @@ export default function ProposalsTab() {
 
   const renderRightActions = (item: any) => (
     <TouchableOpacity style={styles.swipeBtn} onPress={() => openOptions(item)} activeOpacity={0.8}>
-      <IconSettings />
+      <AppIcon name="settings" size={20} color="#fff" />
     </TouchableOpacity>
   );
 
+  const filteredProposals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return proposals.filter((p) => {
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'aguardando'
+          ? p.status === 'aguardando' || p.status === 'enviada'
+          : p.status === statusFilter);
+      const matchesQuery =
+        !q ||
+        String(p.client_name || '').toLowerCase().includes(q) ||
+        String(p.service_type || '').toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [proposals, searchQuery, statusFilter]);
+
+  const groupedClients = useMemo(() => {
+    const grouped: Record<string, any[]> = {};
+    filteredProposals.forEach((p) => {
+      const key = p.client_name || 'Sem nome';
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(p);
+    });
+    return Object.keys(grouped)
+      .sort((a, b) => a.localeCompare(b))
+      .map((clientKey) => ({ clientKey, items: grouped[clientKey] }));
+  }, [filteredProposals]);
+
   const totalEnviadas = proposals.length;
-  const totalAprovadas = proposals.filter(p => p.status === 'fechada').length;
-  const totalVisualizadas = proposals.filter(p => p.status === 'visualizada').length;
-
-  function getStatusLabel(status: string) {
-    const map: Record<string, string> = {
-      enviada: 'Enviada',
-      visualizada: 'Visualizada',
-      fechada: 'Aprovada',
-      recusada: 'Recusada',
-      aguardando: 'Aguardando',
-    };
-    return map[status] ?? 'Enviada';
-  }
-
-  function getTagStyle(status: string) {
-    if (status === 'fechada') return { bg: styles.tagGreen, text: styles.tagTextGreen };
-    if (status === 'visualizada') return { bg: styles.tagBlue, text: styles.tagTextBlue };
-    if (status === 'recusada') return { bg: styles.tagRed, text: styles.tagTextRed };
-    if (status === 'aguardando') return { bg: styles.tagOrange, text: styles.tagTextOrange };
-    return { bg: styles.tagGray, text: styles.tagTextGray };
-  }
+  const totalAprovadas = proposals.filter((p) => p.status === 'fechada').length;
+  const totalVisualizadas = proposals.filter((p) => p.status === 'visualizada').length;
 
   const getFollowUpStage = (item: any) => {
     const baseDate = item?.updated_at || item?.created_at;
@@ -324,334 +430,470 @@ export default function ProposalsTab() {
   };
 
   const sendWhatsApp = (item: any) => {
-    const nomeEmpresa = profile?.company_name || "Nossa Empresa";
-    const nomeDono = profile?.owner_name || "Consultor";
     const isVisualizada = item?.status === 'visualizada';
     const followUp = getFollowUpMeta(item);
+    const intro = isVisualizada ? followUp.suggestion : undefined;
+    const message = buildProposalWhatsappMessage(item, profile, intro);
+    const clientPhone = item?.client_id ? clientsPhoneMap[item.client_id] : undefined;
+    openWhatsApp(message, clientPhone);
+  };
 
-    let message = `Olá, *${item.client_name}*!\n`;
+  const renderProposalCard = ({ item }: { item: any }) => {
+    const meta = getStatusMeta(item.status);
+    const isExpanded = expandedId === item.id;
+    const isVisualizada = item.status === 'visualizada';
+    const isAprovada = item.status === 'fechada';
+    const relativeStr = formatRelativeTime(item.updated_at || item.created_at);
+    const validityInfo = getValidityStatus(item.created_at, item.validity);
 
-    if (isVisualizada) {
-      message += `${followUp.suggestion}\n\n`;
-    } else {
-      message += `Segue a proposta da *${nomeEmpresa}*:\n\n`;
-    }
+    return (
+      <View style={[styles.swipeWrap, isWide && styles.wideItem]}>
+        <ReanimatedSwipeable
+          ref={(ref) => {
+            swipeableRefs.current[item.id] = ref;
+          }}
+          onSwipeableWillOpen={() => {
+            if (openedRowIdRef.current && openedRowIdRef.current !== item.id) {
+              swipeableRefs.current[openedRowIdRef.current]?.close();
+            }
+            openedRowIdRef.current = item.id;
+            setActiveSwipeId(item.id);
+            if (expandedId === item.id) setExpandedId(null);
+          }}
+          onSwipeableWillClose={() => {
+            if (openedRowIdRef.current === item.id) {
+              setActiveSwipeId(null);
+              openedRowIdRef.current = null;
+            }
+          }}
+          renderRightActions={() => renderRightActions(item)}
+        >
+          <TouchableOpacity
+            style={[styles.proposalCard, isExpanded && styles.proposalCardActive]}
+            onPress={() => toggleExpand(item.id)}
+            activeOpacity={0.92}
+          >
+            <View style={[styles.statusStripe, { backgroundColor: meta.stripe }]} />
+            <View style={styles.proposalHead}>
+              <View style={styles.proposalTopRow}>
+                <Text style={styles.proposalClient} numberOfLines={1}>
+                  {item.client_name}
+                </Text>
+                <StatusBadge status={item.status} uppercase />
+              </View>
 
-    if (item.items && item.items.length > 0) {
-      item.items.forEach((sub: any) => {
-        message += `✔️ ${sub.qty}x ${sub.name} - R$ ${(sub.price * sub.qty).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}\n`;
-      });
-      message += '\n';
-    }
+              {isExpanded && (
+                <View style={styles.expandedContent}>
+                  {isVisualizada && proActive && (
+                    <View style={styles.followupAlert}>
+                      <AppIcon name="clock" size={14} color={C.blue} />
+                      <Text style={styles.followupAlertText}>{getFollowUpMeta(item).alertText}</Text>
+                    </View>
+                  )}
+                  {isVisualizada && !proActive && (
+                    <TouchableOpacity
+                      style={[
+                        styles.followupAlert,
+                        {
+                          backgroundColor: C.grayBg,
+                          borderColor: C.borderDark,
+                          borderWidth: 1,
+                          padding: 10,
+                          borderRadius: 10,
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => router.push('/upgrade' as any)}
+                    >
+                      <AppIcon name="lock" size={14} color={C.muted} />
+                      <Text style={[styles.followupAlertText, { color: C.muted }]}>
+                        Alerta de visualização exclusivo PRO
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
-    message += `*Valor Total:* R$ ${Number(item.value).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}\n\n`;
-    message += `🔗 Veja o detalhamento completo aqui: https://propoz.pages.dev/view/${item.share_id || item.id}\n\n`;
-    message += `Fico à disposição para qualquer dúvida!\nAtt, *${nomeDono}*`;
+                  <View style={styles.detailsRow}>
+                    <View style={styles.detailChip}>
+                      <AppIcon name="credit-card" size={12} color={C.muted} />
+                      <Text style={styles.detailsText}>{item.payment_method || 'PIX / À vista'}</Text>
+                    </View>
+                    <View style={styles.detailChip}>
+                      <AppIcon name="calendar" size={12} color={C.muted} />
+                      <Text style={styles.detailsText}>Validade: {item.validity || '7 dias'}</Text>
+                    </View>
+                  </View>
 
-    const url = `whatsapp://send?text=${encodeURIComponent(message)}`;
-    Linking.openURL(url).catch(() => Alert.alert('Erro', 'WhatsApp não instalado.'));
+                  <View style={styles.itemsList}>
+                    <Text style={styles.itemsTitle}>ITENS COBRADOS</Text>
+                    {item.items?.map((sub: any, i: number) => {
+                      const lineTotal = (Number(sub.price) || 0) * (Number(sub.qty) || 1);
+                      const isDisc = Boolean(sub.isDiscount || lineTotal < 0);
+                      return (
+                        <View key={i} style={styles.itemLine}>
+                          <Text style={[styles.itemLineName, isDisc && { color: C.greenText }]}>
+                            {isDisc ? sub.name : `${sub.qty}x ${sub.name}`}
+                          </Text>
+                          <Text style={[styles.itemLinePrice, TABULAR_NUMS, isDisc && { color: C.greenText }]}>
+                            {isDisc
+                              ? `- R$ ${Math.abs(lineTotal).toLocaleString('pt-BR')}`
+                              : `R$ ${lineTotal.toLocaleString('pt-BR')}`}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {proActive ? (
+                    <View style={styles.followupBox}>
+                      <Text style={styles.followupBoxTitle}>
+                        {getFollowUpMeta(item).urgencyLabel} · Sugestão de mensagem:
+                      </Text>
+                      <Text style={styles.followupBoxMsg}>{getFollowUpMeta(item).suggestion}</Text>
+                      <Text style={styles.followupHint}>{getFollowUpMeta(item).footerHint}</Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.followupBox,
+                        { backgroundColor: C.surface, borderWidth: 1, borderColor: C.borderDark },
+                      ]}
+                      activeOpacity={0.9}
+                      onPress={() => router.push('/upgrade' as any)}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                        <AppIcon name="lock" size={13} color={C.muted} />
+                        <Text style={[styles.followupBoxTitle, { color: C.muted, marginBottom: 0 }]}>
+                          SUGESTÃO INTELIGENTE
+                        </Text>
+                      </View>
+                      <Text style={[styles.followupBoxMsg, { color: C.muted }]}>
+                        Assine o plano PRO para ter roteiros de mensagens exatos para fechamento.
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity
+                      style={styles.btnSmGreen}
+                      activeOpacity={0.85}
+                      onPress={() => sendWhatsApp(item)}
+                    >
+                      <Text style={styles.btnSmGreenText}>Enviar no WhatsApp</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.btnSmOutline}
+                      activeOpacity={0.8}
+                      onPress={() => router.push(`/proposal/${item.id}` as any)}
+                    >
+                      <Text style={styles.btnSmOutlineText}>Detalhes</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.btnSmOptions}
+                      activeOpacity={0.8}
+                      onPress={() => openOptions(item)}
+                    >
+                      <AppIcon name="more-horizontal" size={16} color={C.muted} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {!isExpanded && (
+                <View style={styles.proposalBottomRow}>
+                  <Text style={styles.proposalMeta} numberOfLines={1}>
+                    <Text style={[styles.totalValueGreenList, TABULAR_NUMS]}>
+                      R$ {Number(item.value).toLocaleString('pt-BR')}
+                    </Text>
+                    <Text style={{ color: C.muted }}> · {item.service_type ?? 'Serviço'}</Text>
+                  </Text>
+                  <Text style={styles.proposalStatusSub}>
+                    {isAprovada ? (
+                      <Text style={{ color: C.greenText, fontWeight: '700' }}>Fechado!</Text>
+                    ) : (
+                      relativeStr
+                    )}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {isExpanded && (
+              <View style={styles.proposalFoot}>
+                <Text style={styles.footTextMain}>
+                  <Text style={styles.totalLabel}>Total: </Text>
+                  <Text style={[styles.totalValueGreen, TABULAR_NUMS]}>
+                    R$ {Number(item.value).toLocaleString('pt-BR')}
+                  </Text>
+                </Text>
+                <Text style={[styles.footTextSub, validityInfo.isExpired && { color: C.redText }]}>
+                  {validityInfo.label}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </ReanimatedSwipeable>
+      </View>
+    );
   };
 
   return (
     <TouchableWithoutFeedback onPress={closeSwipeables}>
       <GestureHandlerRootView style={styles.container}>
-        <StatusBar backgroundColor={C.blue} barStyle="light-content" translucent={false} />
-
-        <View style={styles.header}>
+        <PremiumHeader radius={28} maxWidth={780} style={{ paddingBottom: 16 }}>
           <View style={styles.headerRow}>
             <Text style={styles.headerTitle}>Minhas propostas</Text>
-            <TouchableOpacity style={styles.btnNew} onPress={handleNewProposal} activeOpacity={0.8}>
-              <Text style={styles.btnNewText}>+ Nova</Text>
+            <TouchableOpacity style={styles.btnNew} onPress={handleNewProposal} activeOpacity={0.85}>
+              <AppIcon name="plus" size={14} color={C.white} />
+              <Text style={styles.btnNewText}>Nova</Text>
             </TouchableOpacity>
           </View>
+
+          {proposals.length > 0 && (
+            <>
+              <View style={styles.searchBar}>
+                <AppIcon name="search" size={15} color="rgba(255,255,255,0.72)" />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Buscar por cliente ou serviço..."
+                  placeholderTextColor="rgba(255,255,255,0.62)"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                />
+                {searchQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => setSearchQuery('')}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>Limpar</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginTop: 10 }}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {STATUS_CHIPS.map((chip) => {
+                  const active = statusFilter === chip.key;
+                  return (
+                    <TouchableOpacity
+                      key={chip.key}
+                      style={[styles.statusChip, active && styles.statusChipActive]}
+                      onPress={() => setStatusFilter(chip.key)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.statusChipTxt, active && styles.statusChipTxtActive]}>
+                        {chip.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
+
           <View style={styles.filterBar}>
             <TouchableOpacity
               style={[styles.filterBtn, filterMode === 'geral' && styles.filterBtnActive]}
               onPress={() => setFilterMode('geral')}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterBtnTxt, filterMode === 'geral' && styles.filterBtnTxtActive]}>Geral</Text>
+              <Text style={[styles.filterBtnTxt, filterMode === 'geral' && styles.filterBtnTxtActive]}>
+                Geral
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.filterBtn, filterMode === 'clients' && styles.filterBtnActive]}
               onPress={() => setFilterMode('clients')}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterBtnTxt, filterMode === 'clients' && styles.filterBtnTxtActive]}>Por Cliente</Text>
+              <Text style={[styles.filterBtnTxt, filterMode === 'clients' && styles.filterBtnTxtActive]}>
+                Por Cliente
+              </Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </PremiumHeader>
 
-        <ScrollView
-          style={styles.body}
-          contentContainerStyle={proposals.length === 0 ? styles.emptyBodyContent : styles.bodyContent}
-          showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={closeSwipeables}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.blue} />
-          }
-        >
-          {loading && !refreshing ? (
-            <ActivityIndicator color={C.blue} style={{ marginVertical: 30 }} />
-          ) : proposals.length === 0 ? (
-            <View style={styles.emptyStateContainer}>
-              <View style={styles.emptyIconCard}>
-                <IconDoc size={32} />
-              </View>
-              <Text style={styles.emptyStateTitle}>Nenhuma proposta ainda</Text>
-              <Text style={styles.emptyStateSub}>Crie sua primeira proposta em menos de 4 minutos e envie direto pelo WhatsApp.</Text>
+        {loading && !refreshing ? (
+          <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 18 }}>
+            <ResponsiveContainer maxWidth={780}>
+              <ProposalListSkeleton count={4} />
+            </ResponsiveContainer>
+          </View>
+        ) : proposals.length === 0 ? (
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={styles.emptyBodyContent}
+            showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.blue} />}
+          >
+            <ResponsiveContainer maxWidth={560}>
+              <View style={styles.emptyStateContainer}>
+                <View style={styles.emptyIconCard}>
+                  <AppIcon name="file-text" size={30} color={C.blue} />
+                </View>
+                <Text style={styles.emptyStateTitle}>Nenhuma proposta ainda</Text>
+                <Text style={styles.emptyStateSub}>
+                  Crie sua primeira proposta em menos de 2 minutos e envie direto pelo WhatsApp.
+                </Text>
 
-              <View style={styles.howItWorksCard}>
-                <Text style={styles.howItWorksTitle}>COMO FUNCIONA</Text>
-                <View style={styles.stepRow}>
-                  <View style={styles.stepNum}><Text style={styles.stepNumTxt}>1</Text></View>
-                  <Text style={styles.stepText}>Selecione os serviços do seu catálogo</Text>
-                </View>
-                <View style={styles.stepRow}>
-                  <View style={styles.stepNum}><Text style={styles.stepNumTxt}>2</Text></View>
-                  <Text style={styles.stepText}>Digite o nome do cliente</Text>
-                </View>
-                <View style={styles.stepRow}>
-                  <View style={styles.stepNum}><Text style={styles.stepNumTxt}>3</Text></View>
-                  <Text style={styles.stepText}>Envie pelo WhatsApp em 1 toque</Text>
-                </View>
-                <View style={styles.stepRow}>
-                  <View style={styles.stepNum}><Text style={styles.stepNumTxt}>4</Text></View>
-                  <Text style={styles.stepText}>Saiba quando o cliente abriu e feche mais</Text>
-                </View>
-              </View>
-
-              <TouchableOpacity style={styles.btnPrimaryLarge} onPress={handleNewProposal} activeOpacity={0.85}>
-                <IconPlus color={C.white} size={20} />
-                <Text style={styles.btnPrimaryLargeText}>Criar primeira proposta</Text>
-              </TouchableOpacity>
-
-              <View style={styles.freeAlert}>
-                <IconClock color={C.blue} />
-                <Text style={styles.freeAlertText}>Você tem <Text style={{ fontWeight: '700' }}>{userPlan === 'pro' ? 'propostas ilimitadas' : '5 propostas grátis'}</Text> este mês.</Text>
-              </View>
-            </View>
-          ) : filterMode === 'clients' ? (
-            <>
-              {(() => {
-                const grouped: Record<string, any[]> = {};
-                proposals.forEach(p => {
-                  const key = p.client_name || 'Sem nome';
-                  if (!grouped[key]) grouped[key] = [];
-                  grouped[key].push(p);
-                });
-                const sortedKeys = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
-                return sortedKeys.map(clientKey => (
-                  <View key={clientKey} style={{ marginBottom: 20 }}>
-                    <View style={styles.clientGroupHeader}>
-                      <View style={styles.clientGroupAvatar}>
-                        <Text style={styles.clientGroupAvatarTxt}>{clientKey.charAt(0).toUpperCase()}</Text>
-                      </View>
-                      <Text style={styles.clientGroupName}>{clientKey}</Text>
-                      <View style={styles.clientGroupBadge}>
-                        <Text style={styles.clientGroupBadgeTxt}>{grouped[clientKey].length}</Text>
-                      </View>
+                <View style={styles.howItWorksCard}>
+                  <Text style={styles.howItWorksTitle}>COMO FUNCIONA</Text>
+                  <View style={styles.stepRow}>
+                    <View style={styles.stepNum}>
+                      <Text style={styles.stepNumTxt}>1</Text>
                     </View>
-                    {grouped[clientKey].map((item) => {
-                      const tagStyle = getTagStyle(item.status);
-                      const isAprovada = item.status === 'fechada';
-                      return (
-                        <View key={item.id} style={styles.swipeWrap}>
-                          <TouchableOpacity
-                            style={styles.proposalCard}
-                            onPress={() => {
-                              if (activeSwipeId) { closeSwipeables(); return; }
-                              router.push(`/proposal/${item.id}` as any);
-                            }}
-                            activeOpacity={0.9}
-                          >
-                            <View style={styles.proposalHead}>
-                              <View style={styles.proposalTopRow}>
-                                <Text style={styles.proposalClient} numberOfLines={1}>{item.client_name}</Text>
-                                <View style={[styles.tag, tagStyle.bg]}>
-                                  <Text style={[styles.tagText, tagStyle.text]}>{getStatusLabel(item.status)}</Text>
-                                </View>
-                              </View>
-                              <View style={styles.proposalBottomRow}>
-                                <Text style={styles.proposalMeta} numberOfLines={1}>
-                                  <Text style={styles.totalValueGreenList}>
-                                    R$ {Number(item.value).toLocaleString('pt-BR')}
-                                  </Text>
-                                  <Text style={{ color: C.subtle }}> · {item.service_type ?? 'Serviço'}</Text>
-                                </Text>
-                                <Text style={styles.proposalStatusSub}>
-                                  {isAprovada ? <Text style={{ color: C.greenText, fontWeight: '600' }}>Fechado!</Text> : 'há pouco'}
-                                </Text>
-                              </View>
-                            </View>
-                          </TouchableOpacity>
-                        </View>
-                      );
-                    })}
+                    <Text style={styles.stepText}>Selecione os serviços do seu catálogo</Text>
                   </View>
-                ));
-              })()}
-            </>
-          ) : (
-            <>
-              {proposals.map((item) => {
-                const tagStyle = getTagStyle(item.status);
-                const isExpanded = expandedId === item.id;
-                const isVisualizada = item.status === 'visualizada';
-                const isAprovada = item.status === 'fechada';
+                  <View style={styles.stepRow}>
+                    <View style={styles.stepNum}>
+                      <Text style={styles.stepNumTxt}>2</Text>
+                    </View>
+                    <Text style={styles.stepText}>Digite o nome do cliente</Text>
+                  </View>
+                  <View style={styles.stepRow}>
+                    <View style={styles.stepNum}>
+                      <Text style={styles.stepNumTxt}>3</Text>
+                    </View>
+                    <Text style={styles.stepText}>Envie pelo WhatsApp em 1 toque</Text>
+                  </View>
+                  <View style={[styles.stepRow, { marginBottom: 0 }]}>
+                    <View style={styles.stepNum}>
+                      <Text style={styles.stepNumTxt}>4</Text>
+                    </View>
+                    <Text style={styles.stepText}>Saiba quando o cliente abriu e feche mais</Text>
+                  </View>
+                </View>
 
-                return (
-                  <View key={item.id} style={styles.swipeWrap}>
-                    <Swipeable
-                      ref={(ref) => { item.swipeableRef = ref; }}
-                      onSwipeableWillOpen={() => {
-                        if (openedRowRef.current && openedRowRef.current !== item.swipeableRef) {
-                          openedRowRef.current.close();
-                        }
-                        openedRowRef.current = item.swipeableRef;
-                        setActiveSwipeId(item.id);
-                        if (expandedId === item.id) {
-                          setExpandedId(null);
-                        }
-                      }}
-                      onSwipeableWillClose={() => {
-                        if (openedRowRef.current === item.swipeableRef) {
-                          setActiveSwipeId(null);
-                          openedRowRef.current = null;
-                        }
-                      }}
-                      renderRightActions={() => renderRightActions(item)}
-                    >
+                <TouchableOpacity style={styles.btnPrimaryLarge} onPress={handleNewProposal} activeOpacity={0.88}>
+                  <AppIcon name="plus" color={C.white} size={20} />
+                  <Text style={styles.btnPrimaryLargeText}>Criar primeira proposta</Text>
+                </TouchableOpacity>
+
+                <View style={styles.freeAlert}>
+                  <AppIcon name="clock" size={16} color={C.blue} />
+                  <Text style={styles.freeAlertText}>
+                    Você tem{' '}
+                    <Text style={{ fontWeight: '700' }}>
+                      {proActive ? 'propostas ilimitadas' : `${effectiveFreeLimit} propostas grátis`}
+                    </Text>{' '}
+                    este mês.
+                  </Text>
+                </View>
+              </View>
+            </ResponsiveContainer>
+          </ScrollView>
+        ) : filterMode === 'clients' ? (
+          <FlatList
+            data={groupedClients}
+            keyExtractor={(group) => group.clientKey}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            onScrollBeginDrag={closeSwipeables}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.blue} />}
+            ListEmptyComponent={
+              <View style={[styles.emptyFilterBox, isWide && styles.wideItem]}>
+                <Text style={styles.emptyFilterTxt}>Nenhuma proposta encontrada para este filtro.</Text>
+              </View>
+            }
+            renderItem={({ item: group }) => (
+              <View style={[{ marginBottom: 20 }, isWide && styles.wideItem]}>
+                <View style={styles.clientGroupHeader}>
+                  <View style={styles.clientGroupAvatar}>
+                    <Text style={styles.clientGroupAvatarTxt}>
+                      {group.clientKey.charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.clientGroupName}>{group.clientKey}</Text>
+                  <View style={styles.clientGroupBadge}>
+                    <Text style={styles.clientGroupBadgeTxt}>{group.items.length}</Text>
+                  </View>
+                </View>
+                {group.items.map((prop) => {
+                  const meta = getStatusMeta(prop.status);
+                  const isAprovada = prop.status === 'fechada';
+                  return (
+                    <View key={prop.id} style={styles.swipeWrap}>
                       <TouchableOpacity
-                        style={[styles.proposalCard, isExpanded && styles.proposalCardActive]}
-                        onPress={() => toggleExpand(item.id)}
-                        activeOpacity={0.9}
+                        style={styles.proposalCard}
+                        onPress={() => {
+                          if (activeSwipeId) {
+                            closeSwipeables();
+                            return;
+                          }
+                          router.push(`/proposal/${prop.id}` as any);
+                        }}
+                        activeOpacity={0.92}
                       >
+                        <View style={[styles.statusStripe, { backgroundColor: meta.stripe }]} />
                         <View style={styles.proposalHead}>
                           <View style={styles.proposalTopRow}>
-                            <Text style={styles.proposalClient} numberOfLines={1}>{item.client_name}</Text>
-                            <View style={[styles.tag, tagStyle.bg]}>
-                              <Text style={[styles.tagText, tagStyle.text]}>{getStatusLabel(item.status)}</Text>
-                            </View>
-                          </View>
-
-                          {isExpanded && (
-                            <View style={styles.expandedContent}>
-                              {isVisualizada && userPlan === 'pro' && (
-                                <View style={styles.followupAlert}>
-                                  <IconClock color={C.blue} />
-                                  <Text style={styles.followupAlertText}>{getFollowUpMeta(item).alertText}</Text>
-                                </View>
-                              )}
-                              {isVisualizada && userPlan !== 'pro' && (
-                                <TouchableOpacity style={[styles.followupAlert, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1, padding: 8, borderRadius: 8 }]} activeOpacity={0.8} onPress={() => router.push('/upgrade' as any)}>
-                                  <IconLock color={C.muted} size={16} />
-                                  <Text style={[styles.followupAlertText, { color: C.muted }]}>Alerta de visualização exclusivo PRO</Text>
-                                </TouchableOpacity>
-                              )}
-
-                              <View style={styles.detailsRow}>
-                                <Text style={styles.detailsText}>💳 {item.payment_method || 'Pix / À vista'}</Text>
-                                <Text style={styles.detailsText}>📅 Validade: {item.validity || '7 dias'}</Text>
-                              </View>
-
-                              <View style={styles.itemsList}>
-                                <Text style={styles.itemsTitle}>ITENS COBRADOS:</Text>
-                                {item.items?.map((sub: any, i: number) => (
-                                  <View key={i} style={styles.itemLine}>
-                                    <Text style={styles.itemLineName}>{sub.qty}x {sub.name}</Text>
-                                    <Text style={styles.itemLinePrice}>R$ {(sub.price * sub.qty).toLocaleString('pt-BR')}</Text>
-                                  </View>
-                                ))}
-                              </View>
-
-                              {userPlan === 'pro' ? (
-                                <View style={styles.followupBox}>
-                                  <Text style={styles.followupBoxTitle}>
-                                    {getFollowUpMeta(item).urgencyLabel} · Sugestão de mensagem:
-                                  </Text>
-                                  <Text style={styles.followupBoxMsg}>{getFollowUpMeta(item).suggestion}</Text>
-                                  <Text style={styles.followupHint}>{getFollowUpMeta(item).footerHint}</Text>
-                                </View>
-                              ) : (
-                                <TouchableOpacity style={[styles.followupBox, { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' }]} activeOpacity={0.9} onPress={() => router.push('/upgrade' as any)}>
-                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                                    <IconLock color={C.muted} size={14} />
-                                    <Text style={[styles.followupBoxTitle, { color: C.muted, marginBottom: 0 }]}>SUGESTÃO INTELIGENTE</Text>
-                                  </View>
-                                  <Text style={[styles.followupBoxMsg, { color: C.muted }]}>Assine o plano PRO para ter roteiros de mensagens exatos para fechamento.</Text>
-                                </TouchableOpacity>
-                              )}
-
-                              <View style={styles.actionRow}>
-                                <TouchableOpacity
-                                  style={styles.btnSmGreen}
-                                  activeOpacity={0.8}
-                                  onPress={() => sendWhatsApp(item)}
-                                >
-                                  <Text style={styles.btnSmGreenText}>Enviar no WhatsApp</Text>
-                                </TouchableOpacity>
-                              </View>
-                            </View>
-                          )}
-
-                          {!isExpanded && (
-                            <View style={styles.proposalBottomRow}>
-                              <Text style={styles.proposalMeta} numberOfLines={1}>
-                                <Text style={styles.totalValueGreenList}>
-                                  R$ {Number(item.value).toLocaleString('pt-BR')}
-                                </Text>
-                                <Text style={{ color: C.subtle }}> · {item.service_type ?? 'Serviço'}</Text>
-                              </Text>
-                              <Text style={styles.proposalStatusSub}>
-                                {isAprovada ? <Text style={{ color: C.greenText, fontWeight: '600' }}>Fechado!</Text> : 'há pouco'}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-
-                        {isExpanded && (
-                          <View style={styles.proposalFoot}>
-                            <Text style={styles.footTextMain}>
-                              <Text style={styles.totalLabel}>Total: </Text>
-                              <Text style={styles.totalValueGreen}>
-                                R$ {Number(item.value).toLocaleString('pt-BR')}
-                              </Text>
+                            <Text style={styles.proposalClient} numberOfLines={1}>
+                              {prop.client_name}
                             </Text>
-                            <Text style={styles.footTextSub}>vence em 6 dias</Text>
+                            <StatusBadge status={prop.status} uppercase />
                           </View>
-                        )}
+                          <View style={styles.proposalBottomRow}>
+                            <Text style={styles.proposalMeta} numberOfLines={1}>
+                              <Text style={[styles.totalValueGreenList, TABULAR_NUMS]}>
+                                R$ {Number(prop.value).toLocaleString('pt-BR')}
+                              </Text>
+                              <Text style={{ color: C.muted }}> · {prop.service_type ?? 'Serviço'}</Text>
+                            </Text>
+                            <Text style={styles.proposalStatusSub}>
+                              {isAprovada ? (
+                                <Text style={{ color: C.greenText, fontWeight: '700' }}>Fechado!</Text>
+                              ) : (
+                                formatRelativeTime(prop.updated_at || prop.created_at)
+                              )}
+                            </Text>
+                          </View>
+                        </View>
                       </TouchableOpacity>
-                    </Swipeable>
-                  </View>
-                );
-              })}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          />
+        ) : (
+          <FlatList
+            data={filteredProposals}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderProposalCard}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            onScrollBeginDrag={closeSwipeables}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.blue} />}
+            ListEmptyComponent={
+              <View style={[styles.emptyFilterBox, isWide && styles.wideItem]}>
+                <Text style={styles.emptyFilterTxt}>Nenhuma proposta encontrada para este filtro.</Text>
+              </View>
+            }
+          />
+        )}
 
-            </>
-          )}
-        </ScrollView>
-
-        {/* ── RODAPÉ FIXO (INDICADORES) ── */}
         <View style={styles.metricsFooter}>
-          <View style={styles.metricFooterItem}>
-            <Text style={styles.metricFooterVal}>{totalEnviadas}</Text>
-            <Text style={styles.metricFooterLbl}>enviadas</Text>
-          </View>
-          <View style={styles.metricFooterDivider} />
-          <View style={styles.metricFooterItem}>
-            <Text style={[styles.metricFooterVal, { color: C.blue }]}>{totalVisualizadas}</Text>
-            <Text style={styles.metricFooterLbl}>visualizadas</Text>
-          </View>
-          <View style={styles.metricFooterDivider} />
-          <View style={styles.metricFooterItem}>
-            <Text style={[styles.metricFooterVal, { color: C.greenText }]}>{totalAprovadas}</Text>
-            <Text style={styles.metricFooterLbl}>aprovadas</Text>
+          <View style={[styles.metricsFooterInner, isWide && styles.wideItem]}>
+            <View style={styles.metricFooterItem}>
+              <Text style={[styles.metricFooterVal, TABULAR_NUMS]}>{totalEnviadas}</Text>
+              <Text style={styles.metricFooterLbl}>enviadas</Text>
+            </View>
+            <View style={styles.metricFooterDivider} />
+            <View style={styles.metricFooterItem}>
+              <Text style={[styles.metricFooterVal, TABULAR_NUMS, { color: C.blue }]}>{totalVisualizadas}</Text>
+              <Text style={styles.metricFooterLbl}>visualizadas</Text>
+            </View>
+            <View style={styles.metricFooterDivider} />
+            <View style={styles.metricFooterItem}>
+              <Text style={[styles.metricFooterVal, TABULAR_NUMS, { color: C.green }]}>{totalAprovadas}</Text>
+              <Text style={styles.metricFooterLbl}>aprovadas</Text>
+            </View>
           </View>
         </View>
 
         <BottomNav active="proposals" />
 
-        {/* ── MODAL DE OPÇÕES (BOTTOM SHEET) ── */}
+        {/* MODAL OPÇÕES DA PROPOSTA */}
         <Modal
           visible={optionsModalVisible}
           animationType="slide"
@@ -659,167 +901,438 @@ export default function ProposalsTab() {
           onRequestClose={() => setOptionsModalVisible(false)}
         >
           <View style={styles.bottomSheetOverlay}>
-            <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setOptionsModalVisible(false)} />
-            <View style={[styles.bottomSheetContainer, { minHeight: 0, paddingBottom: Platform.OS === 'ios' ? 40 : 24, padding: 16 }]}>
-              <View style={{ marginBottom: 16, alignItems: 'center' }}>
-                <View style={{ width: 40, height: 4, backgroundColor: C.border, borderRadius: 2 }} />
+            <TouchableOpacity
+              style={{ flex: 1 }}
+              activeOpacity={1}
+              onPress={() => setOptionsModalVisible(false)}
+            />
+            <View
+              style={[
+                styles.bottomSheetContainer,
+                isWide && styles.bottomSheetWide,
+                { paddingBottom: Platform.OS === 'ios' ? 40 : 24, padding: 18 },
+              ]}
+            >
+              <View style={{ marginBottom: 14, alignItems: 'center' }}>
+                <View style={{ width: 40, height: 4, backgroundColor: C.borderDark, borderRadius: 2 }} />
               </View>
 
-              <TouchableOpacity style={styles.optionRow} onPress={() => { setOptionsModalVisible(false); if (selectedProposal) handleApprove(selectedProposal.id); }}>
-                <Text style={[styles.optionText, { color: C.greenText }]}>Marcar aprovada</Text>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) handleStatusChange(selectedProposal.id, 'fechada');
+                }}
+              >
+                <Text style={[styles.optionText, { color: C.greenText }]}>Marcar como aprovada</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.optionRow} onPress={() => { setOptionsModalVisible(false); if (selectedProposal) router.push(`/edit-proposal/${selectedProposal.id}` as any); }}>
-                <Text style={styles.optionText}>Editar</Text>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) router.push(`/edit-proposal/${selectedProposal.id}` as any);
+                }}
+              >
+                <Text style={styles.optionText}>Editar orçamento</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.optionRow} onPress={() => {
-                setOptionsModalVisible(false);
-                if (selectedProposal) {
-                  const sId = selectedProposal.share_id || selectedProposal.id;
-                  const total = Number(selectedProposal.total_value ?? selectedProposal.value) || 0;
-                  Share.share({
-                    message: `Olá! Segue a proposta de Node Tech para ${selectedProposal.client_name}.\n*Total: R$ ${total.toLocaleString('pt-BR')}*\n\nDetalhes aqui: https://propoz.pages.dev/view/${sId}`,
-                  });
-                }
-              }}>
-                <Text style={styles.optionText}>Compartilhar</Text>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) handleDuplicate(selectedProposal);
+                }}
+              >
+                <Text style={[styles.optionText, { color: C.blue }]}>Duplicar proposta</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.optionRow} onPress={() => { setOptionsModalVisible(false); if (selectedProposal) handleArchive(selectedProposal.id); }}>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) exportProposalPdf(selectedProposal, profile);
+                }}
+              >
+                <Text style={styles.optionText}>Exportar PDF</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) {
+                    Share.share({
+                      message: buildProposalShareMessage(selectedProposal, profile),
+                    });
+                  }
+                }}
+              >
+                <Text style={styles.optionText}>Compartilhar link</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) handleArchive(selectedProposal.id);
+                }}
+              >
                 <Text style={styles.optionText}>Arquivar</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.optionRow} onPress={() => { setOptionsModalVisible(false); if (selectedProposal) handleDelete(selectedProposal.id); }}>
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={() => {
+                  setOptionsModalVisible(false);
+                  if (selectedProposal) setDeleteConfirmId(selectedProposal.id);
+                }}
+              >
                 <Text style={[styles.optionText, { color: C.redText }]}>Excluir</Text>
               </TouchableOpacity>
 
-              <View style={{ height: 1, backgroundColor: C.border, marginVertical: 8 }} />
+              <View style={{ height: 1, backgroundColor: C.borderDark, marginVertical: 8 }} />
 
               <TouchableOpacity style={styles.optionRow} onPress={() => setOptionsModalVisible(false)}>
-                <Text style={[styles.optionText, { color: '#94A3B8', textAlign: 'center', width: '100%' }]}>Cancelar</Text>
+                <Text style={[styles.optionText, { color: C.subtle, textAlign: 'center', width: '100%' }]}>
+                  Cancelar
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </Modal>
 
+        {/* MODAL CONFIRMAÇÃO DE EXCLUSÃO */}
+        <Modal
+          visible={!!deleteConfirmId}
+          animationType="fade"
+          transparent
+          onRequestClose={() => setDeleteConfirmId(null)}
+        >
+          <View style={styles.confirmOverlay}>
+            <View style={styles.confirmCard}>
+              <Text style={styles.confirmTitle}>Excluir proposta?</Text>
+              <Text style={styles.confirmSub}>
+                Tem certeza que deseja excluir esta proposta? Esta ação não pode ser desfeita.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+                <TouchableOpacity
+                  style={styles.confirmCancelBtn}
+                  onPress={() => setDeleteConfirmId(null)}
+                >
+                  <Text style={styles.confirmCancelTxt}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.confirmDeleteBtn} onPress={confirmDelete}>
+                  <Text style={styles.confirmDeleteTxt}>Excluir</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </GestureHandlerRootView>
     </TouchableWithoutFeedback>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bgLight },
-  header: { backgroundColor: C.blue, paddingHorizontal: 20, paddingTop: Platform.OS === 'ios' ? 60 : 45, paddingBottom: 20 },
+  container: { flex: 1, backgroundColor: C.canvas },
+  wideItem: { width: '100%', maxWidth: 780, alignSelf: 'center' },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTitle: { fontSize: 24, fontWeight: '700', color: C.white, letterSpacing: -0.5 },
-  btnNew: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
-  btnNewText: { color: C.white, fontSize: 13, fontWeight: '600' },
-  filterBar: { flexDirection: 'row', marginTop: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 10, padding: 3 },
-  filterBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  filterBtnActive: { backgroundColor: '#fff' },
-  filterBtnTxt: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.65)' },
-  filterBtnTxtActive: { color: C.blue },
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: C.white,
+    letterSpacing: -0.5,
+    ...(FONT_DISPLAY ? { fontFamily: FONT_DISPLAY } : {}),
+  },
+  btnNew: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: C.glassFill,
+    borderWidth: 1,
+    borderColor: C.glassBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  btnNewText: { color: C.white, fontSize: 13, fontWeight: '700' },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    backgroundColor: C.glassFill,
+    borderWidth: 1,
+    borderColor: C.glassBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  searchInput: { flex: 1, color: '#fff', fontSize: 13, paddingVertical: 0 },
+  statusChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  statusChipActive: { backgroundColor: C.white, borderColor: C.white },
+  statusChipTxt: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.88)' },
+  statusChipTxtActive: { color: C.navy, fontWeight: '800' },
+  filterBar: {
+    flexDirection: 'row',
+    marginTop: 12,
+    backgroundColor: 'rgba(0,0,0,0.18)',
+    borderRadius: 12,
+    padding: 3,
+  },
+  filterBtn: { flex: 1, paddingVertical: 7, borderRadius: 9, alignItems: 'center' },
+  filterBtnActive: { backgroundColor: C.white },
+  filterBtnTxt: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.72)' },
+  filterBtnTxtActive: { color: C.navy, fontWeight: '800' },
   clientGroupHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 10, paddingHorizontal: 4 },
-  clientGroupAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: C.blueBg, alignItems: 'center', justifyContent: 'center' },
-  clientGroupAvatarTxt: { fontSize: 13, fontWeight: '700', color: C.blue },
-  clientGroupName: { flex: 1, fontSize: 15, fontWeight: '700', color: C.ink },
-  clientGroupBadge: { backgroundColor: C.blueBg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  clientGroupBadgeTxt: { fontSize: 11, fontWeight: '700', color: C.blue },
+  clientGroupAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: C.blueBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clientGroupAvatarTxt: { fontSize: 13, fontWeight: '800', color: C.blue },
+  clientGroupName: { flex: 1, fontSize: 15, fontWeight: '800', color: C.ink },
+  clientGroupBadge: { backgroundColor: C.blueBg, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+  clientGroupBadgeTxt: { fontSize: 11, fontWeight: '800', color: C.blue },
   body: { flex: 1 },
-  bodyContent: { padding: 16, paddingTop: 24, paddingBottom: 40 },
+  bodyContent: { padding: 16, paddingTop: 18, paddingBottom: 40 },
   emptyBodyContent: { flexGrow: 1, padding: 20, justifyContent: 'center' },
-  emptyStateContainer: { alignItems: 'center', paddingBottom: 40 },
-  emptyIconCard: { width: 72, height: 72, borderRadius: 20, backgroundColor: C.blueBg, alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
-  emptyStateTitle: { fontSize: 20, fontWeight: '800', color: C.ink, marginBottom: 8 },
-  emptyStateSub: { fontSize: 14, color: C.muted, lineHeight: 22, textAlign: 'center', marginBottom: 30, paddingHorizontal: 20 },
-  howItWorksCard: { width: '100%', backgroundColor: C.white, borderRadius: 20, padding: 20, marginBottom: 24, borderWidth: 1, borderColor: C.border },
-  howItWorksTitle: { fontSize: 11, fontWeight: '900', color: C.muted, marginBottom: 16, letterSpacing: 1, textTransform: 'uppercase' },
+  emptyFilterBox: { paddingVertical: 40, alignItems: 'center' },
+  emptyFilterTxt: { color: C.muted, fontSize: 14 },
+  emptyStateContainer: { alignItems: 'center', paddingBottom: 24 },
+  emptyIconCard: {
+    width: 68,
+    height: 68,
+    borderRadius: 20,
+    backgroundColor: C.blueBg,
+    borderWidth: 1,
+    borderColor: C.blueBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  emptyStateTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: C.ink,
+    marginBottom: 8,
+    ...(FONT_DISPLAY ? { fontFamily: FONT_DISPLAY } : {}),
+  },
+  emptyStateSub: {
+    fontSize: 14,
+    color: C.muted,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginBottom: 24,
+    paddingHorizontal: 16,
+  },
+  howItWorksCard: {
+    width: '100%',
+    backgroundColor: C.white,
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 22,
+    borderWidth: 1,
+    borderColor: C.borderSubtle,
+    ...SHADOWS.card,
+  },
+  howItWorksTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: C.muted,
+    marginBottom: 16,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  stepNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: C.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   stepNumTxt: { color: C.white, fontSize: 11, fontWeight: '800' },
-  stepText: { fontSize: 13, color: '#475569', fontWeight: '600', flex: 1 },
-  btnPrimaryLarge: { width: '100%', backgroundColor: C.blue, borderRadius: 16, paddingVertical: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: C.blue, shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  stepText: { fontSize: 13, color: C.slate, fontWeight: '600', flex: 1 },
+  btnPrimaryLarge: {
+    width: '100%',
+    backgroundColor: C.blue,
+    borderRadius: 16,
+    paddingVertical: 17,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...SHADOWS.primaryBtn,
+  },
   btnPrimaryLargeText: { color: C.white, fontSize: 16, fontWeight: '700', marginLeft: 10 },
-  freeAlert: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 24, backgroundColor: C.blueBg, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, width: '100%' },
-  freeAlertText: { fontSize: 12, color: C.blue, fontWeight: '500' },
-
-  // Swipe
-  swipeWrap: { marginBottom: 12, overflow: 'hidden', borderRadius: 16 },
-  swipeBtn: { backgroundColor: C.blue, width: 65, height: '100%', borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginLeft: 10 },
-
-  proposalCard: { borderWidth: 1, borderColor: C.border, borderRadius: 16, backgroundColor: C.white, overflow: 'hidden' },
-  proposalCardActive: { borderWidth: 2, borderColor: C.blue, elevation: 4 },
-  proposalHead: { paddingVertical: 14, paddingHorizontal: 16 },
+  freeAlert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 18,
+    backgroundColor: C.blueBg,
+    borderWidth: 1,
+    borderColor: C.blueBorder,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    width: '100%',
+  },
+  freeAlertText: { fontSize: 12, color: C.blueText, fontWeight: '500' },
+  swipeWrap: { marginBottom: 12, overflow: 'hidden', borderRadius: 18 },
+  swipeBtn: {
+    backgroundColor: C.blue,
+    width: 65,
+    height: '100%',
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
+  },
+  proposalCard: {
+    borderWidth: 1,
+    borderColor: C.borderSubtle,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    overflow: 'hidden',
+    position: 'relative',
+    ...SHADOWS.card,
+  },
+  proposalCardActive: { borderWidth: 1.5, borderColor: C.blue },
+  statusStripe: {
+    position: 'absolute',
+    left: 0,
+    top: 12,
+    bottom: 12,
+    width: 3.5,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+    zIndex: 2,
+  },
+  proposalHead: { paddingVertical: 15, paddingHorizontal: 16, paddingLeft: 18 },
   proposalTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   proposalClient: { fontSize: 16, fontWeight: '700', color: C.ink, flex: 1, paddingRight: 10 },
   expandedContent: { marginTop: 4 },
   followupAlert: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  followupAlertText: { fontSize: 12, color: C.blue, fontWeight: '600' },
-  detailsRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12, backgroundColor: C.surface, padding: 8, borderRadius: 8 },
+  followupAlertText: { fontSize: 12, color: C.blue, fontWeight: '600', flex: 1 },
+  detailsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    backgroundColor: C.surface,
+    padding: 10,
+    borderRadius: 10,
+    gap: 8,
+  },
+  detailChip: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   detailsText: { fontSize: 12, color: C.muted, fontWeight: '600' },
-  itemsList: { marginBottom: 12, borderTopWidth: 1, borderTopColor: C.bgLight, paddingTop: 10 },
+  itemsList: { marginBottom: 12, borderTopWidth: 1, borderTopColor: C.borderLight, paddingTop: 10 },
   itemsTitle: { fontSize: 10, fontWeight: '800', color: C.muted, marginBottom: 8, textTransform: 'uppercase' },
-  itemLine: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  itemLineName: { fontSize: 13, color: C.ink, flex: 1 },
+  itemLine: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 },
+  itemLineName: { fontSize: 13, color: C.ink, flex: 1, paddingRight: 8 },
   itemLinePrice: { fontSize: 13, fontWeight: '700', color: C.ink },
-  followupBox: { backgroundColor: C.blueBg, borderRadius: 8, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 14 },
+  followupBox: { backgroundColor: C.blueBg, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 14 },
   followupBoxTitle: { fontWeight: '700', color: C.blueText, fontSize: 11, marginBottom: 4, textTransform: 'uppercase' },
   followupBoxMsg: { color: C.blueLink, fontSize: 12, fontStyle: 'italic' },
   followupHint: { marginTop: 6, fontSize: 11, color: C.blueText, fontWeight: '700' },
   actionRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
-  btnSmGreen: { flex: 1, backgroundColor: C.greenWa, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  btnSmGreen: { flex: 2, backgroundColor: C.greenWa, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   btnSmGreenText: { color: C.white, fontSize: 13, fontWeight: '700' },
+  btnSmOutline: {
+    flex: 1,
+    backgroundColor: C.blueBg,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  btnSmOutlineText: { color: C.blue, fontSize: 13, fontWeight: '700' },
+  btnSmOptions: {
+    width: 44,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.borderDark,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   proposalBottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  proposalMeta: { fontSize: 14 },
-  totalValueGreenList: { color: C.greenText, fontWeight: '700' },
+  proposalMeta: { fontSize: 14, flex: 1, marginRight: 8 },
+  totalValueGreenList: { color: C.greenValue, fontWeight: '700' },
   proposalStatusSub: { fontSize: 12, color: C.subtle },
-  proposalFoot: { backgroundColor: C.blueBg, paddingVertical: 10, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  proposalFoot: {
+    backgroundColor: C.surface,
+    borderTopWidth: 1,
+    borderTopColor: C.borderLight,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   footTextMain: { fontSize: 13, flex: 1 },
-  totalLabel: { color: C.blueText, fontWeight: '600' },
-  totalValueGreen: { color: C.greenText, fontWeight: '800', fontSize: 15 },
-  footTextSub: { fontSize: 12, color: C.blueLink, fontWeight: '600' },
-  tag: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8 },
-  tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  tagBlue: { backgroundColor: C.blueBg }, tagTextBlue: { color: C.blueText },
-  tagGreen: { backgroundColor: C.greenBg }, tagTextGreen: { color: C.greenText },
-  tagGray: { backgroundColor: C.bgLight }, tagTextGray: { color: C.muted },
-  tagOrange: { backgroundColor: C.orangeBg }, tagTextOrange: { color: C.orange },
-  tagRed: { backgroundColor: C.bgLight }, tagTextRed: { color: C.muted },
-
+  totalLabel: { color: C.muted, fontWeight: '600' },
+  totalValueGreen: { color: C.greenValue, fontWeight: '800', fontSize: 15 },
+  footTextSub: { fontSize: 12, color: C.blue, fontWeight: '600' },
   metricsFooter: {
+    backgroundColor: C.white,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: C.borderSubtle,
+  },
+  metricsFooterInner: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    backgroundColor: '#ffffff',
-    padding: 16,
-    paddingBottom: Platform.OS === 'ios' ? 32 : 16,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 5,
   },
   metricFooterItem: { alignItems: 'center', flex: 1 },
-  metricFooterVal: { fontSize: 22, fontWeight: '700', color: C.ink },
-  metricFooterLbl: { fontSize: 10, color: C.muted, marginTop: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
-  metricFooterDivider: { width: 1, backgroundColor: C.border, marginHorizontal: 5 },
-
-  // Modal de opções
-  bottomSheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  bottomSheetContainer: {
-    backgroundColor: C.white,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 16,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
+  metricFooterVal: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: C.ink,
+    ...(FONT_DISPLAY ? { fontFamily: FONT_DISPLAY } : {}),
   },
-  sheetClientName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: C.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 8,
-    paddingHorizontal: 12,
-  },
+  metricFooterLbl: { fontSize: 11, color: C.muted, marginTop: 1, fontWeight: '500' },
+  metricFooterDivider: { width: 1, backgroundColor: C.borderDark },
+  bottomSheetOverlay: { flex: 1, backgroundColor: 'rgba(13,22,38,0.55)', justifyContent: 'flex-end' },
+  bottomSheetContainer: { backgroundColor: C.white, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  bottomSheetWide: { maxWidth: 560, width: '100%', alignSelf: 'center' },
   optionRow: { paddingVertical: 14, paddingHorizontal: 12 },
   optionText: { fontSize: 16, fontWeight: '600', color: C.ink },
+  confirmOverlay: { flex: 1, backgroundColor: 'rgba(13,22,38,0.55)', justifyContent: 'center', padding: 24 },
+  confirmCard: {
+    backgroundColor: C.white,
+    borderRadius: 24,
+    padding: 24,
+    maxWidth: 440,
+    width: '100%',
+    alignSelf: 'center',
+    ...SHADOWS.card,
+  },
+  confirmTitle: { fontSize: 18, fontWeight: '800', color: C.ink, marginBottom: 8 },
+  confirmSub: { fontSize: 14, color: C.muted, lineHeight: 20 },
+  confirmCancelBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: C.borderDark,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  confirmCancelTxt: { color: C.muted, fontWeight: '700' },
+  confirmDeleteBtn: {
+    flex: 1,
+    backgroundColor: C.redText,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  confirmDeleteTxt: { color: '#fff', fontWeight: '700' },
 });

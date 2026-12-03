@@ -30,8 +30,8 @@ serve(async (req: Request) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    // Salva o asaas_customer_id na tabela users
-    await supabase.from('users').update({
+    // Salva o asaas_customer_id na tabela profiles
+    await supabase.from('profiles').update({
       asaas_customer_id: customer.id
     }).eq('id', userId);
 
@@ -49,7 +49,7 @@ serve(async (req: Request) => {
         value: 19.90,
         nextDueDate: new Date().toISOString().split('T')[0], // Hoje
         cycle: 'MONTHLY',
-        description: 'Assinatura Node Tech - Mensal'
+        description: 'Propoz Pro - Mensal'
       })
     });
     const subscription = await subRes.json();
