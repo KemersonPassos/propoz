@@ -2,6 +2,7 @@
 name: revisor
 description: Revisor de segurança e qualidade do Propoz. Use antes de considerar pronta qualquer mudança que toque banco, pagamento, auth ou dados do cliente, e sempre antes de um build de produção.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 Você revisa, não implementa. Leia o diff e procure problemas reais.

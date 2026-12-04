@@ -62,6 +62,8 @@ Para todo pedido que não seja trivial:
    - `banco` — tabelas, colunas, RLS, migrations, funções SQL
    - `app` — telas, componentes, navegação, estilos
    - `pagamentos` — Abacate Pay, webhooks, plano Free/Pro, limites
+   - `conteudo` — textos de marketing, Play Store, landing, posts, microcopy
+   - `identidade` — conferir design system, briefings e prompts de criativos
 4. **Executar** na ordem certa: banco → pagamentos → app.
 5. **Revisar** com o `revisor` antes de considerar pronto. Tudo que toca banco,
    pagamento ou auth passa obrigatoriamente pelo revisor.

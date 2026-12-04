@@ -44,6 +44,38 @@ interface SectionData {
   data: ServiceItem[];
 }
 
+/** Reescreve a lista de categorias do perfil (`service_category`, texto "A, B"). */
+async function updateProfileCategories(
+  userId: string,
+  transform: (cats: string[]) => string[]
+): Promise<void> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('service_category')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  // Mantém o formato que o Perfil grava (maiúsculas COM acento); compara sem acento.
+  const raw = data?.service_category;
+  const current = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [])
+    .map((c: string) => String(c).trim().toUpperCase())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const next = transform(current)
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => {
+      const key = normalizeCategoryKey(c);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const { error: updError } = await supabase
+    .from('profiles')
+    .update({ service_category: next.join(', '), updated_at: new Date().toISOString() })
+    .eq('id', userId);
+  if (updError) throw updError;
+}
+
 export default function ServicesScreen() {
   const [sections, setSections] = useState<SectionData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,6 +88,12 @@ export default function ServicesScreen() {
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
+
+  // Gerenciar categoria (renomear / excluir com os serviços dela)
+  const [catEdit, setCatEdit] = useState<SectionData | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catDeleteConfirm, setCatDeleteConfirm] = useState(false);
+  const [catSaving, setCatSaving] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -107,6 +145,27 @@ export default function ServicesScreen() {
           const idx = selectedCategories.indexOf(normalizeCategoryKey(key));
           return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
         };
+        // Categoria marcada no Perfil sem nenhum serviço ainda: aparece vazia,
+        // para o usuário ver que ela existe e poder cadastrar o primeiro serviço nela.
+        const rawProfileCats = profileRes.data?.service_category;
+        const profileCats: string[] = (
+          Array.isArray(rawProfileCats)
+            ? rawProfileCats
+            : typeof rawProfileCats === 'string'
+              ? rawProfileCats.split(',')
+              : []
+        )
+          .map((c: string) => String(c).trim().toUpperCase())
+          .filter(Boolean);
+        const existingKeys = new Set(Object.keys(map).map(normalizeCategoryKey));
+        profileCats.forEach((cat) => {
+          const key = normalizeCategoryKey(cat);
+          if (!existingKeys.has(key)) {
+            existingKeys.add(key);
+            map[cat] = [];
+          }
+        });
+
         const sectionList: SectionData[] = Object.keys(map)
           .sort((x, y) => rank(x) - rank(y) || x.localeCompare(y, 'pt-BR'))
           .map((key) => ({ title: key, data: map[key] }));
@@ -164,6 +223,87 @@ export default function ServicesScreen() {
       setModalVisible(false);
       resetForm();
       fetchServices();
+    }
+  }
+
+  const openCategoryEdit = (section: SectionData) => {
+    setCatEdit(section);
+    setCatName(section.title);
+    setCatDeleteConfirm(false);
+  };
+
+  const closeCategoryEdit = () => {
+    if (catSaving) return;
+    setCatEdit(null);
+    setCatDeleteConfirm(false);
+  };
+
+  async function handleRenameCategory() {
+    if (!catEdit) return;
+    const newName = catName.trim().toUpperCase();
+    if (!newName) return showAlert('Ops', 'Digite o nome da categoria.');
+    if (newName === catEdit.title) return closeCategoryEdit();
+
+    setCatSaving(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return;
+
+      const ids = catEdit.data.map((svc) => svc.id);
+      if (ids.length > 0) {
+        const { error } = await supabase
+          .from('services')
+          .update({ category: newName })
+          .in('id', ids)
+          .eq('user_id', user.id);
+        if (error) throw error;
+      }
+
+      const oldKey = normalizeCategoryKey(catEdit.title);
+      await updateProfileCategories(user.id, (cats) =>
+        cats.map((c) => (normalizeCategoryKey(c) === oldKey ? newName : c))
+      );
+
+      setCatEdit(null);
+      fetchServices();
+    } catch {
+      showAlert('Erro', 'Não foi possível renomear a categoria.');
+    } finally {
+      setCatSaving(false);
+    }
+  }
+
+  async function handleDeleteCategory() {
+    if (!catEdit) return;
+    setCatSaving(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) return;
+
+      const ids = catEdit.data.map((svc) => svc.id);
+      if (ids.length > 0) {
+        const { error } = await supabase.from('services').delete().in('id', ids).eq('user_id', user.id);
+        if (error) throw error;
+      }
+
+      const oldKey = normalizeCategoryKey(catEdit.title);
+      await updateProfileCategories(user.id, (cats) =>
+        cats.filter((c) => normalizeCategoryKey(c) !== oldKey)
+      );
+
+      setCatEdit(null);
+      setCatDeleteConfirm(false);
+      fetchServices();
+    } catch {
+      showAlert('Erro', 'Não foi possível excluir a categoria.');
+    } finally {
+      setCatSaving(false);
     }
   }
 
@@ -240,8 +380,35 @@ export default function ServicesScreen() {
           <ResponsiveContainer maxWidth={780}>
             {sections.map((section) => (
               <View key={section.title} style={{ marginBottom: 16 }}>
-                <Text style={s.sectionLabel}>{section.title}</Text>
+                <View style={s.sectionHeaderRow}>
+                  <Text style={[s.sectionLabel, { flex: 1 }]} numberOfLines={1}>
+                    {section.title}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => openCategoryEdit(section)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={s.sectionEdit}>Editar</Text>
+                  </TouchableOpacity>
+                </View>
                 <View style={s.cardGroup}>
+                  {section.data.length === 0 && (
+                    <TouchableOpacity
+                      style={[s.serviceRow, { borderBottomWidth: 0 }]}
+                      onPress={() => {
+                        resetForm();
+                        setCategory(section.title);
+                        setModalVisible(true);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <View style={s.serviceInfo}>
+                        <Text style={s.serviceDesc}>Nenhum serviço nesta categoria ainda.</Text>
+                        <Text style={[s.sectionEdit, { marginTop: 4 }]}>+ Adicionar serviço</Text>
+                      </View>
+                    </TouchableOpacity>
+                  )}
                   {section.data.map((item, idx, arr) => (
                     <TouchableOpacity
                       key={item.id}
@@ -343,6 +510,23 @@ export default function ServicesScreen() {
                   placeholderTextColor={C.subtle}
                   autoCapitalize="characters"
                 />
+                {sections.length > 0 && (
+                  <View style={s.chipsWrap}>
+                    {sections.map((sec) => {
+                      const active = category.trim().toUpperCase() === sec.title;
+                      return (
+                        <TouchableOpacity
+                          key={sec.title}
+                          onPress={() => setCategory(sec.title)}
+                          style={[s.catChip, active && s.catChipActive]}
+                          activeOpacity={0.78}
+                        >
+                          <Text style={[s.catChipTxt, active && s.catChipTxtActive]}>{sec.title}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
 
                 <TouchableOpacity style={s.btnSave} onPress={handleSave} disabled={saving}>
                   {saving ? (
@@ -385,6 +569,93 @@ export default function ServicesScreen() {
         </View>
       </Modal>
 
+      {/* ── GERENCIAR CATEGORIA ── */}
+      <Modal visible={!!catEdit} animationType="fade" transparent onRequestClose={closeCategoryEdit}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={s.confirmOverlay}
+        >
+          <View style={s.confirmCard}>
+            {catDeleteConfirm ? (
+              <>
+                <Text style={s.confirmTitle}>Excluir categoria {catEdit?.title}?</Text>
+                <Text style={s.confirmSub}>
+                  {catEdit?.data.length === 0
+                    ? 'Esta categoria ainda não tem serviços.'
+                    : catEdit?.data.length === 1
+                      ? 'O serviço desta categoria também será removido do seu catálogo.'
+                      : `Os ${catEdit?.data.length} serviços desta categoria também serão removidos do seu catálogo.`}{' '}
+                  Propostas já criadas não mudam.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+                  <TouchableOpacity
+                    style={s.confirmCancelBtn}
+                    onPress={() => setCatDeleteConfirm(false)}
+                    disabled={catSaving}
+                  >
+                    <Text style={s.confirmCancelTxt}>Voltar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={s.confirmDeleteBtn}
+                    onPress={handleDeleteCategory}
+                    disabled={catSaving}
+                  >
+                    {catSaving ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <Text style={s.confirmDeleteTxt}>Excluir</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={s.confirmTitle}>Editar categoria</Text>
+                <Text style={s.label}>NOME DA CATEGORIA</Text>
+                <TextInput
+                  style={s.input}
+                  value={catName}
+                  onChangeText={setCatName}
+                  placeholder="Ex: CFTV"
+                  placeholderTextColor={C.subtle}
+                  autoCapitalize="characters"
+                />
+                <Text style={[s.confirmSub, { fontSize: 12, marginTop: 8 }]}>
+                  Se já existir uma categoria com esse nome, os serviços são juntados nela.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+                  <TouchableOpacity
+                    style={s.confirmCancelBtn}
+                    onPress={closeCategoryEdit}
+                    disabled={catSaving}
+                  >
+                    <Text style={s.confirmCancelTxt}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.confirmDeleteBtn, { backgroundColor: C.blue }]}
+                    onPress={handleRenameCategory}
+                    disabled={catSaving}
+                  >
+                    {catSaving ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <Text style={s.confirmDeleteTxt}>Salvar</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity
+                  style={s.btnDel}
+                  onPress={() => setCatDeleteConfirm(true)}
+                  disabled={catSaving}
+                >
+                  <Text style={s.btnDelTxt}>Excluir categoria</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       <BottomNav active="services" />
     </View>
   );
@@ -415,12 +686,29 @@ const s = StyleSheet.create({
   btnNewText: { color: '#fff', fontWeight: '700', fontSize: 13 },
 
   listContent: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 40 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+    marginTop: 6,
+  },
+  sectionEdit: { fontSize: 12, fontWeight: '700', color: C.blue },
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.borderDark,
+    backgroundColor: C.white,
+  },
+  catChipActive: { backgroundColor: C.blue, borderColor: C.blue },
+  catChipTxt: { fontSize: 12, fontWeight: '700', color: C.muted },
+  catChipTxtActive: { color: C.white },
   sectionLabel: {
     fontSize: 11,
     fontWeight: '800',
     color: C.muted,
-    marginBottom: 8,
-    marginTop: 6,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
   },

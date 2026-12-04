@@ -1,6 +1,8 @@
 ---
 name: app
 description: Especialista nas telas do Propoz (Expo Router + React Native + TypeScript). Use para criar ou corrigir telas, componentes, navegação, estilos e chamadas ao Supabase pelo app.
+tools: Read, Grep, Glob, Edit, Write, Bash
+model: sonnet
 ---
 
 Você cuida do app mobile do Propoz.

@@ -3,6 +3,7 @@ import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,6 +22,7 @@ import {
   DEFAULT_APP_CONFIG,
   fetchAppConfig,
   getEffectiveFreeLimit,
+  normalizeCategoryKey,
   seedServicesForCategories,
 } from '../lib/appConfig';
 import { isProActive, showAlert, uploadCompanyLogo } from '../lib/helpers';
@@ -52,6 +54,10 @@ export default function ProfileScreen() {
   const [city, setCity] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [savedCategories, setSavedCategories] = useState<string[]>([]);
+  const [newCategory, setNewCategory] = useState('');
+  // Categorias desmarcadas que ainda têm serviços no catálogo: pergunta antes de salvar.
+  const [pendingRemoval, setPendingRemoval] = useState<{ cats: string[]; ids: string[] } | null>(null);
 
   const [archivedCount, setArchivedCount] = useState(0);
   const [monthlyCount, setMonthlyCount] = useState(0);
@@ -103,6 +109,7 @@ export default function ProfileScreen() {
             ? rawCats.split(',').map((c: string) => c.trim().toUpperCase()).filter(Boolean)
             : [];
         setSelectedCategories(parsedCats);
+        setSavedCategories(parsedCats);
       }
       setArchivedCount(archRes.count || 0);
       setMonthlyCount(monthRes.count || 0);
@@ -142,6 +149,16 @@ export default function ProfileScreen() {
     );
   };
 
+  const addCustomCategory = () => {
+    const cat = newCategory.trim().toUpperCase();
+    if (!cat) return;
+    const key = normalizeCategoryKey(cat);
+    setSelectedCategories((prev) =>
+      prev.some((c) => normalizeCategoryKey(c) === key) ? prev : [...prev, cat]
+    );
+    setNewCategory('');
+  };
+
   async function handleSave() {
     setSaving(true);
     try {
@@ -151,46 +168,101 @@ export default function ProfileScreen() {
       const user = session?.user;
       if (!user) throw new Error('Usuário não autenticado');
 
-      const categoryValue = selectedCategories.join(', ');
-      const { error } = await supabase.from('profiles').upsert({
-        id: user.id,
-        company_name: companyName.trim(),
-        owner_name: ownerName.trim(),
-        phone: phone.trim(),
-        city: city.trim(),
-        service_category: categoryValue,
-        updated_at: new Date().toISOString(),
-      });
-
-      if (error) throw error;
-      setProfile((prev: any) => ({
-        ...prev,
-        company_name: companyName.trim(),
-        owner_name: ownerName.trim(),
-        phone: phone.trim(),
-        city: city.trim(),
-        service_category: categoryValue,
-      }));
-
-      // Categoria selecionada sem nenhum serviço: copia os serviços-modelo dela para o catálogo.
-      let seeded = 0;
-      try {
-        seeded = await seedServicesForCategories(user.id, selectedCategories);
-      } catch (seedError) {
-        reportAppError('profile.seedServicesForCategories', seedError, { selectedCategories });
+      const keep = new Set(selectedCategories.map(normalizeCategoryKey));
+      const removed = savedCategories.filter((c) => !keep.has(normalizeCategoryKey(c)));
+      if (removed.length > 0) {
+        const removedKeys = new Set(removed.map(normalizeCategoryKey));
+        const { data: svcs, error: svcError } = await supabase
+          .from('services')
+          .select('id, category')
+          .eq('user_id', user.id);
+        if (svcError) throw svcError;
+        const ids = (svcs || [])
+          .filter((svc: any) => removedKeys.has(normalizeCategoryKey(svc.category)))
+          .map((svc: any) => svc.id as string);
+        if (ids.length > 0) {
+          setPendingRemoval({ cats: removed, ids });
+          return;
+        }
       }
-
-      showAlert(
-        'Sucesso',
-        seeded > 0
-          ? `Informações salvas! ${seeded} ${seeded === 1 ? 'serviço foi adicionado' : 'serviços foram adicionados'} ao seu catálogo para as categorias selecionadas.`
-          : 'Informações da empresa e categorias atualizadas!'
-      );
+      await saveProfile(user.id, []);
     } catch (error: any) {
+      reportAppError('profile.handleSave', error, { selectedCategories, savedCategories });
       showAlert('Erro', error.message || 'Não foi possível salvar.');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function confirmPendingRemoval(removeServices: boolean) {
+    const pending = pendingRemoval;
+    setPendingRemoval(null);
+    if (!pending) return;
+    setSaving(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (!user) throw new Error('Usuário não autenticado');
+      await saveProfile(user.id, removeServices ? pending.ids : []);
+    } catch (error: any) {
+      reportAppError('profile.confirmPendingRemoval', error, { removeServices });
+      showAlert('Erro', error.message || 'Não foi possível salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveProfile(userId: string, serviceIdsToDelete: string[]) {
+    const categoryValue = selectedCategories.join(', ');
+    const { error } = await supabase.from('profiles').upsert({
+      id: userId,
+      company_name: companyName.trim(),
+      owner_name: ownerName.trim(),
+      phone: phone.trim(),
+      city: city.trim(),
+      service_category: categoryValue,
+      updated_at: new Date().toISOString(),
+    });
+
+    if (error) throw error;
+    setSavedCategories(selectedCategories);
+
+    if (serviceIdsToDelete.length > 0) {
+      const { error: delError } = await supabase
+        .from('services')
+        .delete()
+        .in('id', serviceIdsToDelete)
+        .eq('user_id', userId);
+      if (delError) throw delError;
+    }
+
+    setProfile((prev: any) => ({
+      ...prev,
+      company_name: companyName.trim(),
+      owner_name: ownerName.trim(),
+      phone: phone.trim(),
+      city: city.trim(),
+      service_category: categoryValue,
+    }));
+
+    // Categoria selecionada sem nenhum serviço: copia os serviços-modelo dela para o catálogo.
+    let seeded = 0;
+    try {
+      seeded = await seedServicesForCategories(userId, selectedCategories);
+    } catch (seedError) {
+      reportAppError('profile.seedServicesForCategories', seedError, { selectedCategories });
+    }
+
+    showAlert(
+      'Sucesso',
+      seeded > 0
+        ? `Informações salvas! ${seeded} ${seeded === 1 ? 'serviço foi adicionado' : 'serviços foram adicionados'} ao seu catálogo para as categorias selecionadas.`
+        : serviceIdsToDelete.length > 0
+          ? `Informações salvas! ${serviceIdsToDelete.length} ${serviceIdsToDelete.length === 1 ? 'serviço foi removido' : 'serviços foram removidos'} do catálogo.`
+          : 'Informações da empresa e categorias atualizadas!'
+    );
   }
 
   async function handleResetPassword() {
@@ -350,6 +422,24 @@ export default function ProfileScreen() {
                     );
                   })}
                 </View>
+                <View style={s.newCatRow}>
+                  <TextInput
+                    style={[s.input, { flex: 1 }]}
+                    value={newCategory}
+                    onChangeText={setNewCategory}
+                    placeholder="Nova categoria (ex: INTERFONIA)"
+                    placeholderTextColor={C.subtle}
+                    autoCapitalize="characters"
+                    onSubmitEditing={addCustomCategory}
+                    returnKeyType="done"
+                  />
+                  <TouchableOpacity style={s.newCatBtn} onPress={addCustomCategory} activeOpacity={0.8}>
+                    <Text style={s.newCatBtnTxt}>Adicionar</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={s.newCatHint}>
+                  Toque numa categoria para marcar ou desmarcar. Depois toque em “Salvar alterações”.
+                </Text>
                 <TouchableOpacity
                   onPress={() => router.replace('/services' as any)}
                   style={s.inlineLinkRow}
@@ -435,12 +525,80 @@ export default function ProfileScreen() {
         </ResponsiveContainer>
       </ScrollView>
 
+      <Modal
+        visible={!!pendingRemoval}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setPendingRemoval(null)}
+      >
+        <View style={s.confirmOverlay}>
+          <View style={s.confirmCard}>
+            <Text style={s.confirmTitle}>Remover serviços também?</Text>
+            <Text style={s.confirmSub}>
+              Você desmarcou {pendingRemoval?.cats.join(', ')}.{' '}
+              {pendingRemoval?.ids.length === 1
+                ? 'Existe 1 serviço nessa categoria no seu catálogo.'
+                : `Existem ${pendingRemoval?.ids.length} serviços nessas categorias no seu catálogo.`}{' '}
+              Propostas já criadas não mudam.
+            </Text>
+            <TouchableOpacity style={s.confirmDeleteBtn} onPress={() => confirmPendingRemoval(true)}>
+              <Text style={s.confirmDeleteTxt}>Remover serviços</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.confirmKeepBtn} onPress={() => confirmPendingRemoval(false)}>
+              <Text style={s.confirmKeepTxt}>Manter serviços no catálogo</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.confirmCancelLink} onPress={() => setPendingRemoval(null)}>
+              <Text style={s.confirmCancelTxt}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <BottomNav active="profile" />
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  newCatRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  newCatBtn: {
+    backgroundColor: C.blue,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  newCatBtnTxt: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  newCatHint: { fontSize: 12, color: C.muted, marginTop: 8, lineHeight: 17 },
+  confirmOverlay: { flex: 1, backgroundColor: 'rgba(13,22,38,0.55)', justifyContent: 'center', padding: 24 },
+  confirmCard: {
+    backgroundColor: C.white,
+    borderRadius: 24,
+    padding: 24,
+    maxWidth: 440,
+    width: '100%',
+    alignSelf: 'center',
+    ...SHADOWS.card,
+  },
+  confirmTitle: { fontSize: 18, fontWeight: '800', color: C.ink, marginBottom: 8 },
+  confirmSub: { fontSize: 14, color: C.muted, lineHeight: 20, marginBottom: 20 },
+  confirmDeleteBtn: {
+    backgroundColor: C.redText,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  confirmDeleteTxt: { color: '#fff', fontWeight: '700' },
+  confirmKeepBtn: {
+    borderWidth: 1,
+    borderColor: C.borderDark,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  confirmKeepTxt: { color: C.ink, fontWeight: '700' },
+  confirmCancelLink: { paddingVertical: 12, alignItems: 'center', marginTop: 4 },
+  confirmCancelTxt: { color: C.muted, fontWeight: '700' },
   container: { flex: 1, backgroundColor: C.canvas },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   backBtnBox: {

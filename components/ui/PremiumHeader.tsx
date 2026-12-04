@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import {
   Platform,
   StatusBar,
@@ -8,7 +8,8 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { C } from '../../constants/colors';
 
 interface PremiumHeaderProps {
@@ -40,7 +41,17 @@ export default function PremiumHeader({
   const glowId = `propoz_hdr_glow_${safeId}`;
 
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // Celulares com notch/edge-to-edge têm status bar maior que os 42px fixos de antes;
+  // usamos a área segura real para o título não colar no relógio.
+  const basePaddingTop = Platform.OS === 'web' ? 42 : Math.max(insets.top + 18, 42);
   const isWide = width >= 768;
+
+  // O Svg com width/height em "100%" dentro de absoluteFill não acompanha o layout
+  // real do cabeçalho no Android (nova arquitetura): o degradê era pintado só numa
+  // faixa no topo e o resto ficava com o navy chapado do fundo, criando um corte seco.
+  // Medimos o container e desenhamos com dimensões numéricas.
+  const [size, setSize] = useState({ w: 0, h: 0 });
 
   return (
     <View
@@ -49,34 +60,53 @@ export default function PremiumHeader({
         {
           borderBottomLeftRadius: radius,
           borderBottomRightRadius: radius,
-          paddingTop: (Platform.OS === 'ios' ? 58 : 42) + paddingTopExtra,
+          paddingTop: basePaddingTop + paddingTopExtra,
         },
         style,
       ]}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout;
+        if (w !== size.w || h !== size.h) setSize({ w, h });
+      }}
     >
       {includeStatusBar && <StatusBar barStyle="light-content" />}
 
-      <Svg
-        style={StyleSheet.absoluteFill}
-        width="100%"
-        height="100%"
-        preserveAspectRatio="none"
-        pointerEvents="none"
-      >
-        <Defs>
-          <LinearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={C.navy} stopOpacity="1" />
-            <Stop offset="55%" stopColor={C.navyMid} stopOpacity="1" />
-            <Stop offset="100%" stopColor={C.blue} stopOpacity="1" />
-          </LinearGradient>
-          <RadialGradient id={glowId} cx="88%" cy="15%" rx="55%" ry="75%">
-            <Stop offset="0%" stopColor="#60A5FA" stopOpacity="0.22" />
-            <Stop offset="100%" stopColor="#60A5FA" stopOpacity="0" />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradId})`} />
-        <Circle cx="88%" cy="15%" r="55%" fill={`url(#${glowId})`} />
-      </Svg>
+      {size.w > 0 && size.h > 0 && (
+        <Svg
+          style={StyleSheet.absoluteFill}
+          width={size.w}
+          height={size.h}
+          viewBox={`0 0 ${size.w} ${size.h}`}
+          pointerEvents="none"
+        >
+          <Defs>
+            <LinearGradient
+              id={gradId}
+              gradientUnits="userSpaceOnUse"
+              x1={0}
+              y1={0}
+              x2={size.w}
+              y2={size.h}
+            >
+              <Stop offset="0" stopColor={C.navy} stopOpacity="1" />
+              <Stop offset="0.55" stopColor={C.navyMid} stopOpacity="1" />
+              <Stop offset="1" stopColor={C.blue} stopOpacity="1" />
+            </LinearGradient>
+            <RadialGradient
+              id={glowId}
+              gradientUnits="userSpaceOnUse"
+              cx={size.w * 0.88}
+              cy={size.h * 0.15}
+              r={Math.max(size.w, size.h) * 0.55}
+            >
+              <Stop offset="0" stopColor="#60A5FA" stopOpacity="0.22" />
+              <Stop offset="1" stopColor="#60A5FA" stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${gradId})`} />
+          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${glowId})`} />
+        </Svg>
+      )}
 
       <View
         style={[
