@@ -1,3 +1,5 @@
+import { formatQtyUnit, isKitItem, normalizeComponents } from './units';
+
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -250,6 +252,7 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
     line-height: 1.3;
   }
   .item-desc { font-size: 12px; color: #64748b; margin-top: 2px; }
+  .kit-list { margin: 6px 0 0 0; padding-left: 16px; font-size: 12px; color: #475569; line-height: 1.5; }
   .item-price {
     font-size: 15px;
     font-weight: 700;
@@ -412,9 +415,12 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
       return `
     <div class="item-row${isDisc ? ' discount' : ''}">
       <div class="item-left">
-        <div class="item-qty tabular${isDisc ? ' discount-badge' : ''}">${isDisc ? 'DESCONTO' : `${qty}×`}</div>
+        <div class="item-qty tabular${isDisc ? ' discount-badge' : ''}">${isDisc ? 'DESCONTO' : `${isKitItem(item) ? 'KIT · ' : ''}${escapeHtml(formatQtyUnit(qty, item.unit))}`}</div>
         <div class="item-name">${escapeHtml(item.name)}</div>
         ${item.desc ? `<div class="item-desc">${escapeHtml(item.desc)}</div>` : ''}
+        ${!isDisc && isKitItem(item) ? `<ul class="kit-list">${normalizeComponents(item.components)
+          .map((c) => `<li>${escapeHtml(formatQtyUnit(c.qty * qty, c.unit))} — ${escapeHtml(c.name)}</li>`)
+          .join('')}</ul>` : ''}
       </div>
       <div class="item-price${isDisc ? ' discount-val' : ''}">${isDisc ? `- R$ ${fmtBRL(Math.abs(lineTotal))}` : `R$ ${fmtBRL(lineTotal)}`}</div>
     </div>`;

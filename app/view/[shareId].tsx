@@ -29,6 +29,8 @@ import {
   showAlert,
   UUID_REGEX,
 } from '../../lib/helpers';
+import { formatQtyUnit, isKitItem } from '../../lib/units';
+import { KitComponentsList } from '../../components/proposal/KitInfo';
 import { reportAppError } from '../../lib/logger';
 import { supabase } from '../../lib/supabase';
 
@@ -309,10 +311,13 @@ export default function ViewProposal() {
                         ]}
                       >
                         <Text style={[s.itemQtyTxt, TABULAR_NUMS, isDisc && { color: '#92400E' }]}>
-                          {isDisc ? 'DESCONTO' : `${qty}×`}
+                          {isDisc ? 'DESCONTO' : isKitItem(item) ? `KIT · ${formatQtyUnit(qty, item.unit)}` : formatQtyUnit(qty, item.unit)}
                         </Text>
                       </View>
                       <Text style={s.itemNome}>{item.name}</Text>
+                      {!isDisc && isKitItem(item) && (
+                        <KitComponentsList components={item.components} kitQty={qty} initiallyOpen />
+                      )}
                     </View>
                     <Text style={[s.itemValor, TABULAR_NUMS, isDisc && { color: C.greenValue, fontWeight: '700' }]}>
                       {isDisc

@@ -26,6 +26,8 @@ import {
   showAlert,
   showFreeLimitAlert,
 } from '../../lib/helpers';
+import { formatQtyUnit, isKitItem } from '../../lib/units';
+import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import { supabase } from '../../lib/supabase';
 
 export default function ProposalDetails() {
@@ -249,13 +251,22 @@ export default function ProposalDetails() {
                     ]}
                   >
                     <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={[styles.itemName, isDisc && { color: C.greenText }]} numberOfLines={1}>
-                        {item.name}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        {!isDisc && isKitItem(item) && <KitBadge />}
+                        <Text
+                          style={[styles.itemName, { flexShrink: 1 }, isDisc && { color: C.greenText }]}
+                          numberOfLines={1}
+                        >
+                          {item.name}
+                        </Text>
+                      </View>
                       {!isDisc && (
                         <Text style={[styles.itemDesc, TABULAR_NUMS]}>
-                          {item.qty} {item.unit || 'un'} × R$ {Number(item.price).toLocaleString('pt-BR')}
+                          {formatQtyUnit(item.qty, item.unit)} × R$ {Number(item.price).toLocaleString('pt-BR')}
                         </Text>
+                      )}
+                      {!isDisc && isKitItem(item) && (
+                        <KitComponentsList components={item.components} kitQty={item.qty} />
                       )}
                     </View>
                     <Text style={[styles.itemPrice, TABULAR_NUMS, isDisc && { color: C.greenText }]}>

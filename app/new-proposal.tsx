@@ -41,6 +41,8 @@ import {
   showFreeLimitAlert,
   startOfMonthSaoPaulo,
 } from '../lib/helpers';
+import { formatQtyUnit, isKitItem, normalizeUnit } from '../lib/units';
+import { KitBadge, KitComponentsList } from '../components/proposal/KitInfo';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
 
@@ -290,6 +292,7 @@ export default function NewProposal() {
         price: parsedPrice,
         qty: parsedQty,
         category: 'Avulso',
+        unit: 'un',
         isCustom: true,
       },
     }));
@@ -784,19 +787,27 @@ export default function NewProposal() {
                           {isSelected && <AppIcon name="check" size={12} color="#fff" />}
                         </View>
                         <View style={{ flex: 1 }}>
-                          <Text style={[s.serviceName, isSelected && { color: C.blueText }]} numberOfLines={1}>
-                            {item.name}
-                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            {isKitItem(item) && <KitBadge />}
+                            <Text
+                              style={[s.serviceName, { flexShrink: 1 }, isSelected && { color: C.blueText }]}
+                              numberOfLines={1}
+                            >
+                              {item.name}
+                            </Text>
+                          </View>
                           <TouchableOpacity
                             onPress={() => openPriceEdit(item)}
                             activeOpacity={0.6}
                             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                           >
                             <Text style={[s.servicePrice, TABULAR_NUMS]}>
-                              R$ {Number(displayPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{' '}
+                              R$ {Number(displayPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              {` / ${normalizeUnit(item.unit)}`}{' '}
                               <Text style={s.servicePriceEdit}>(editar)</Text>
                             </Text>
                           </TouchableOpacity>
+                          {isKitItem(item) && <KitComponentsList components={item.components} kitQty={qty || 1} />}
                         </View>
                       </TouchableOpacity>
                       <View style={s.stepper}>
@@ -1043,7 +1054,9 @@ export default function NewProposal() {
                       return (
                         <View key={item.id} style={s.paperItemLine}>
                           <Text style={[s.paperItemName, isDisc && { color: C.greenText, fontWeight: '700' }]}>
-                            {isDisc ? item.name : `${item.qty}× ${item.name}`}
+                            {isDisc
+                              ? item.name
+                              : `${formatQtyUnit(item.qty, item.unit)} · ${isKitItem(item) ? 'KIT ' : ''}${item.name}`}
                           </Text>
                           <Text style={[s.paperItemPrice, TABULAR_NUMS, isDisc && { color: C.greenText }]}>
                             {isDisc

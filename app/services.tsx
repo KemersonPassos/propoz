@@ -23,6 +23,13 @@ import { FONT_DISPLAY, TABULAR_NUMS } from '../constants/typography';
 import { showAlert } from '../lib/helpers';
 import { normalizeCategoryKey, parseProfileCategoryKeys } from '../lib/appConfig';
 import { supabase } from '../lib/supabase';
+import KitEditor, {
+  KitDraftComponent,
+  fromDraftComponents,
+  toDraftComponents,
+} from '../components/proposal/KitEditor';
+import { KitBadge } from '../components/proposal/KitInfo';
+import { isKitItem, normalizeComponents, normalizeUnit } from '../lib/units';
 
 function fmtPrice(price: number): string {
   if (price === 0) return '—';
@@ -37,6 +44,9 @@ interface ServiceItem {
   price: number;
   category: string;
   description?: string;
+  unit?: string | null;
+  is_kit?: boolean;
+  components?: unknown;
 }
 
 interface SectionData {
@@ -88,6 +98,9 @@ export default function ServicesScreen() {
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
+  const [unit, setUnit] = useState('un');
+  const [isKit, setIsKit] = useState(false);
+  const [kitComponents, setKitComponents] = useState<KitDraftComponent[]>([]);
 
   // Gerenciar categoria (renomear / excluir com os serviços dela)
   const [catEdit, setCatEdit] = useState<SectionData | null>(null);
@@ -181,12 +194,20 @@ export default function ServicesScreen() {
     if (!category.trim()) return showAlert('Ops', 'Preencha a categoria.');
 
     setSaving(true);
+    const components = isKit ? fromDraftComponents(kitComponents) : [];
+    if (isKit && components.length === 0) {
+      setSaving(false);
+      return showAlert('Ops', 'Adicione ao menos um item ao kit.');
+    }
     const payload = {
       name: name.trim(),
       price: parseFloat(price.replace(',', '.')) || 0,
       category: category.trim(),
       description: description.trim(),
       is_active: true,
+      unit: normalizeUnit(unit),
+      is_kit: isKit,
+      components,
     };
 
     try {
@@ -313,6 +334,9 @@ export default function ServicesScreen() {
     setPrice('');
     setCategory('');
     setDescription('');
+    setUnit('un');
+    setIsKit(false);
+    setKitComponents([]);
   };
 
   const openEdit = (item: ServiceItem) => {
@@ -321,6 +345,9 @@ export default function ServicesScreen() {
     setPrice(item.price > 0 ? item.price.toString() : '');
     setCategory(item.category || 'Geral');
     setDescription(item.description || '');
+    setUnit(normalizeUnit(item.unit));
+    setIsKit(Boolean(item.is_kit));
+    setKitComponents(toDraftComponents(normalizeComponents(item.components)));
     setModalVisible(true);
   };
 
@@ -425,9 +452,12 @@ export default function ServicesScreen() {
                         />
                       </View>
                       <View style={s.serviceInfo}>
-                        <Text style={s.serviceName} numberOfLines={1}>
-                          {item.name}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          {isKitItem(item) && <KitBadge />}
+                          <Text style={[s.serviceName, { flexShrink: 1 }]} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                        </View>
                         <Text style={s.serviceDesc} numberOfLines={1}>
                           {item.description || 'serviço'}
                         </Text>
@@ -499,6 +529,15 @@ export default function ServicesScreen() {
                   keyboardType="numeric"
                   placeholder="0"
                   placeholderTextColor={C.subtle}
+                />
+
+                <KitEditor
+                  unit={unit}
+                  onUnitChange={setUnit}
+                  isKit={isKit}
+                  onIsKitChange={setIsKit}
+                  components={kitComponents}
+                  onComponentsChange={setKitComponents}
                 />
 
                 <Text style={s.label}>CATEGORIA</Text>

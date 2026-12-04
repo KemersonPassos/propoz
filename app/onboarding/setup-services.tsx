@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
+import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PremiumHeader from '../../components/ui/PremiumHeader';
 import ResponsiveContainer from '../../components/ui/ResponsiveContainer';
 import { C, SHADOWS } from '../../constants/colors';
@@ -53,6 +54,9 @@ export default function SetupServices() {
           name: s.name,
           desc: s.description,
           price: String(s.suggested_price),
+          unit: s.unit,
+          is_kit: s.is_kit,
+          components: s.components,
           tempId: Date.now() + index,
           selected: true,
         }));
@@ -107,6 +111,9 @@ export default function SetupServices() {
         price: parseFloat(s.price.replace(',', '.')) || 0,
         category: s.category,
         is_active: true,
+        unit: s.unit || 'un',
+        is_kit: Boolean(s.is_kit),
+        components: Array.isArray(s.components) ? s.components : [],
       }));
 
       const { error: svcError } = await supabase.from('services').insert(finalData);
@@ -169,8 +176,15 @@ export default function SetupServices() {
                         </TouchableOpacity>
 
                         <View style={{ flex: 1, opacity: svc.selected ? 1 : 0.45, paddingRight: 10 }}>
-                          <Text style={s.svcName}>{svc.name}</Text>
-                          <Text style={s.svcDesc}>{svc.desc}</Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            {svc.is_kit && <KitBadge />}
+                            <Text style={[s.svcName, { flexShrink: 1 }]}>{svc.name}</Text>
+                          </View>
+                          <Text style={s.svcDesc}>
+                            {svc.desc}
+                            {svc.unit && svc.unit !== 'un' && !svc.is_kit ? ` · por ${svc.unit}` : ''}
+                          </Text>
+                          {svc.is_kit && <KitComponentsList components={svc.components} />}
                         </View>
 
                         <View style={[s.priceInputWrap, !svc.selected && { opacity: 0.35 }]}>

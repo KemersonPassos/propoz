@@ -46,6 +46,7 @@ import {
   showAlert,
   showFreeLimitAlert,
 } from '../lib/helpers';
+import { formatQtyUnit } from '../lib/units';
 import { supabase } from '../lib/supabase';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -513,7 +514,7 @@ export default function ProposalsTab() {
                       return (
                         <View key={i} style={styles.itemLine}>
                           <Text style={[styles.itemLineName, isDisc && { color: C.greenText }]}>
-                            {isDisc ? sub.name : `${sub.qty}x ${sub.name}`}
+                            {isDisc ? sub.name : `${formatQtyUnit(sub.qty, sub.unit)} · ${sub.name}`}
                           </Text>
                           <Text style={[styles.itemLinePrice, TABULAR_NUMS, isDisc && { color: C.greenText }]}>
                             {isDisc

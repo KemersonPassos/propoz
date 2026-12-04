@@ -7,6 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { Alert, Linking, Platform } from 'react-native';
 import { generateProposalPdfHtml } from './pdfTemplate';
 import { reportAppError } from './logger';
+import { formatQtyUnit, isKitItem } from './units';
 import { supabase } from './supabase';
 
 export const APP_WEB_URL = process.env.EXPO_PUBLIC_APP_URL || 'https://propoz.pages.dev';
@@ -98,7 +99,7 @@ export function buildProposalWhatsappMessage(
         });
         message += `🏷️ ${sub.name}: - R$ ${absFormatted}\n`;
       } else {
-        message += `✔️ ${qty}x ${sub.name} - R$ ${lineTotal.toLocaleString('pt-BR', {
+        message += `✔️ ${formatQtyUnit(qty, sub.unit)} · ${isKitItem(sub) ? 'Kit ' : ''}${sub.name} - R$ ${lineTotal.toLocaleString('pt-BR', {
           minimumFractionDigits: 2,
         })}\n`;
       }

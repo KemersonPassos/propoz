@@ -12,13 +12,17 @@ import {
     View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import KitEditor, { KitDraftComponent, fromDraftComponents } from '../components/proposal/KitEditor';
 import { supabase } from '../lib/supabase';
+import { normalizeUnit } from '../lib/units';
 
 export default function NewService() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
-  const [unit, setUnit] = useState('unidade'); // unidade, metro, hora, serviço
+  const [unit, setUnit] = useState('un');
+  const [isKit, setIsKit] = useState(false);
+  const [kitComponents, setKitComponents] = useState<KitDraftComponent[]>([]);
   const [category, setCategory] = useState('CFTV'); // CFTV, Redes, Automação
   const [isActive, setIsActive] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -26,6 +30,12 @@ export default function NewService() {
   async function handleSave() {
     if (!name || !price) {
       Alert.alert('Atenção', 'Nome e preço são obrigatórios.');
+      return;
+    }
+
+    const components = isKit ? fromDraftComponents(kitComponents) : [];
+    if (isKit && components.length === 0) {
+      Alert.alert('Atenção', 'Adicione ao menos um item ao kit.');
       return;
     }
 
@@ -43,7 +53,9 @@ export default function NewService() {
             name,
             description,
             price: parseFloat(price.replace(',', '.')),
-            unit,
+            unit: normalizeUnit(unit),
+            is_kit: isKit,
+            components,
             category,
             is_active: isActive
           }
@@ -91,30 +103,24 @@ export default function NewService() {
           placeholderTextColor="#94a3b8"
         />
 
-        <View style={styles.row}>
-          <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={styles.label}>PREÇO (R$)</Text>
-            <TextInput 
-              style={styles.input} 
-              placeholder="120,00" 
-              keyboardType="numeric"
-              value={price}
-              onChangeText={setPrice}
-              placeholderTextColor="#94a3b8"
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.label}>UNIDADE</Text>
-            {/* Como o React Native não tem <select> nativo simples, usamos um input provisório */}
-            <TextInput 
-              style={styles.input} 
-              placeholder="Ex: unidade, metro..." 
-              value={unit}
-              onChangeText={setUnit}
-              placeholderTextColor="#94a3b8"
-            />
-          </View>
-        </View>
+        <Text style={styles.label}>PREÇO (R$)</Text>
+        <TextInput 
+          style={styles.input} 
+          placeholder="120,00" 
+          keyboardType="numeric"
+          value={price}
+          onChangeText={setPrice}
+          placeholderTextColor="#94a3b8"
+        />
+
+        <KitEditor
+          unit={unit}
+          onUnitChange={setUnit}
+          isKit={isKit}
+          onIsKitChange={setIsKit}
+          components={kitComponents}
+          onComponentsChange={setKitComponents}
+        />
 
         <Text style={styles.label}>CATEGORIA</Text>
         <TextInput 
@@ -160,7 +166,6 @@ const styles = StyleSheet.create({
   body: { padding: 20 },
   label: { fontSize: 12, fontWeight: '700', color: '#64748b', marginBottom: 6, marginTop: 12 },
   input: { borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 10, padding: 14, fontSize: 15, backgroundColor: '#f8fafc', color: '#1e293b' },
-  row: { flexDirection: 'row' },
   switchCard: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, padding: 16, marginTop: 24, marginBottom: 24 },
   switchTitle: { fontSize: 14, fontWeight: '600', color: '#1e293b' },
   switchSub: { fontSize: 12, color: '#64748b', marginTop: 2 },

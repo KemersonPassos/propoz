@@ -19,6 +19,8 @@ import ResponsiveContainer from '../../components/ui/ResponsiveContainer';
 import { C, SHADOWS } from '../../constants/colors';
 import { FONT_DISPLAY, TABULAR_NUMS } from '../../constants/typography';
 import { showAlert } from '../../lib/helpers';
+import { isKitItem, normalizeUnit } from '../../lib/units';
+import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import { reportAppError } from '../../lib/logger';
 import { supabase } from '../../lib/supabase';
 
@@ -365,7 +367,10 @@ export default function EditProposal() {
                 {extraProposalItems.map((item: any) => (
                   <View key={item.id} style={[styles.itemRow, { borderColor: C.blueBorder, backgroundColor: C.blueBg }]}>
                     <View style={{ flex: 1, paddingRight: 8 }}>
-                      <Text style={styles.itemName}>{item.name}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        {isKitItem(item) && <KitBadge />}
+                        <Text style={[styles.itemName, { flexShrink: 1 }]}>{item.name}</Text>
+                      </View>
                       <TouchableOpacity
                         onPress={() => {
                           setEditingService(item);
@@ -407,7 +412,10 @@ export default function EditProposal() {
               return (
                 <View key={item.id} style={[styles.itemRow, qty > 0 && { borderColor: C.blue, backgroundColor: C.blueBg }]}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={styles.itemName}>{item.name}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      {isKitItem(item) && <KitBadge />}
+                      <Text style={[styles.itemName, { flexShrink: 1 }]}>{item.name}</Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => {
                         setEditingService(item);
@@ -415,9 +423,11 @@ export default function EditProposal() {
                       }}
                     >
                       <Text style={[styles.itemPrice, TABULAR_NUMS]}>
-                        R$ {Number(displayPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} (editar)
+                        R$ {Number(displayPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        {` / ${normalizeUnit(item.unit)}`} (editar)
                       </Text>
                     </TouchableOpacity>
+                    {isKitItem(item) && <KitComponentsList components={item.components} kitQty={qty || 1} />}
                   </View>
                   <View style={styles.stepper}>
                     <TouchableOpacity style={styles.stepBtn} onPress={() => updateQuantity(item, -1)}>

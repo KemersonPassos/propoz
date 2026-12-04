@@ -7,7 +7,13 @@ import {
     TouchableOpacity, View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import KitEditor, {
+  KitDraftComponent,
+  fromDraftComponents,
+  toDraftComponents,
+} from '../../components/proposal/KitEditor';
 import { supabase } from '../../lib/supabase';
+import { normalizeComponents, normalizeUnit } from '../../lib/units';
 
 export default function EditService() {
   const { id } = useLocalSearchParams();
@@ -16,6 +22,8 @@ export default function EditService() {
   const [price, setPrice] = useState('');
   const [unit, setUnit] = useState('');
   const [category, setCategory] = useState('');
+  const [isKit, setIsKit] = useState(false);
+  const [kitComponents, setKitComponents] = useState<KitDraftComponent[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -26,8 +34,10 @@ export default function EditService() {
         setName(data.name);
         setDescription(data.description);
         setPrice(data.price.toString());
-        setUnit(data.unit);
+        setUnit(normalizeUnit(data.unit));
         setCategory(data.category);
+        setIsKit(Boolean(data.is_kit));
+        setKitComponents(toDraftComponents(normalizeComponents(data.components)));
       }
       setLoading(false);
     }
@@ -35,12 +45,19 @@ export default function EditService() {
   }, [id]);
 
   async function handleUpdate() {
+    const components = isKit ? fromDraftComponents(kitComponents) : [];
+    if (isKit && components.length === 0) {
+      Alert.alert('Atenção', 'Adicione ao menos um item ao kit.');
+      return;
+    }
     setSaving(true);
     const { error } = await supabase.from('services')
       .update({
         name, description, 
         price: parseFloat(price.replace(',', '.')), 
-        unit, category 
+        unit: normalizeUnit(unit), category,
+        is_kit: isKit,
+        components,
       })
       .eq('id', id);
 
@@ -77,6 +94,15 @@ export default function EditService() {
 
         <Text style={styles.label}>PREÇO (R$)</Text>
         <TextInput style={styles.input} value={price} onChangeText={setPrice} keyboardType="numeric" />
+
+        <KitEditor
+          unit={unit}
+          onUnitChange={setUnit}
+          isKit={isKit}
+          onIsKitChange={setIsKit}
+          components={kitComponents}
+          onComponentsChange={setKitComponents}
+        />
 
         <TouchableOpacity style={styles.btnSave} onPress={handleUpdate} disabled={saving}>
           <Text style={styles.btnSaveText}>{saving ? "Salvando..." : "Salvar Alterações"}</Text>

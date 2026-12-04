@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
+import { KitComponent, normalizeComponents, normalizeUnit } from './units';
 
 export interface AppCategoryConfig {
   id: string;
@@ -17,6 +18,9 @@ export interface CatalogTemplateItem {
   suggested_price: number;
   is_active: boolean;
   sort_order: number;
+  unit: string;
+  is_kit: boolean;
+  components: KitComponent[];
 }
 
 export interface AppGlobalConfig {
@@ -47,19 +51,70 @@ export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
   global_banner_url: '',
 };
 
-export const DEFAULT_CATALOG_TEMPLATES: CatalogTemplateItem[] = [
-  { id: 'tpl-1', category: 'CFTV', name: 'Câmera IP externa', description: 'Instalação unitária', suggested_price: 120, is_active: true, sort_order: 1 },
-  { id: 'tpl-2', category: 'CFTV', name: 'DVR 8 canais', description: 'Instalação + config', suggested_price: 280, is_active: true, sort_order: 2 },
-  { id: 'tpl-3', category: 'CFTV', name: 'Cabeamento coaxial', description: 'Por metro instalado', suggested_price: 8, is_active: true, sort_order: 3 },
-  { id: 'tpl-4', category: 'Redes', name: 'Ponto de Rede Cat6', description: 'Passagem + conectorização', suggested_price: 85, is_active: true, sort_order: 4 },
-  { id: 'tpl-5', category: 'Redes', name: 'Configuração de Roteador', description: 'Wi-Fi e Segurança', suggested_price: 150, is_active: true, sort_order: 5 },
-  { id: 'tpl-6', category: 'Redes', name: 'Switch Gerenciável', description: 'Configuração de VLANs', suggested_price: 300, is_active: true, sort_order: 6 },
-  { id: 'tpl-7', category: 'Automação', name: 'Interruptor Inteligente', description: 'Instalação em caixa 4x2', suggested_price: 90, is_active: true, sort_order: 7 },
-  { id: 'tpl-8', category: 'Automação', name: 'Configuração de Hub/Central', description: 'Pareamento de dispositivos', suggested_price: 200, is_active: true, sort_order: 8 },
-  { id: 'tpl-9', category: 'Elétrica', name: 'Ponto Elétrico / Tomada', description: 'Passagem e acabamento', suggested_price: 95, is_active: true, sort_order: 9 },
-  { id: 'tpl-10', category: 'Outro', name: 'Instalação de Interfone / Fechadura', description: 'Instalação completa e testes', suggested_price: 220, is_active: true, sort_order: 10 },
-  { id: 'tpl-11', category: 'Outro', name: 'Visita Técnica / Diagnóstico', description: 'Avaliação e orçamento no local', suggested_price: 120, is_active: true, sort_order: 11 },
+type TemplateSeed = Omit<CatalogTemplateItem, 'id' | 'is_active' | 'unit' | 'is_kit' | 'components'> &
+  Partial<Pick<CatalogTemplateItem, 'unit' | 'is_kit' | 'components'>>;
+
+const c = (name: string, qty: number, unit = 'un'): KitComponent => ({ name, qty, unit });
+
+// Fallback offline: mesmos dados de catalog_templates (20261130 + 20261207_catalog_kits.sql).
+const TEMPLATE_SEEDS: TemplateSeed[] = [
+  { category: 'CFTV', name: 'Câmera IP externa', description: 'Instalação unitária', suggested_price: 120, sort_order: 1 },
+  { category: 'CFTV', name: 'DVR 8 canais', description: 'Instalação + config', suggested_price: 280, sort_order: 2 },
+  { category: 'CFTV', name: 'Cabeamento coaxial', description: 'Por metro instalado', suggested_price: 8, sort_order: 3, unit: 'm' },
+  { category: 'Redes', name: 'Ponto de Rede Cat6', description: 'Passagem + conectorização', suggested_price: 85, sort_order: 4, unit: 'ponto' },
+  { category: 'Redes', name: 'Configuração de Roteador', description: 'Wi-Fi e Segurança', suggested_price: 150, sort_order: 5 },
+  { category: 'Redes', name: 'Switch Gerenciável', description: 'Configuração de VLANs', suggested_price: 300, sort_order: 6 },
+  { category: 'Automação', name: 'Interruptor Inteligente', description: 'Instalação em caixa 4x2', suggested_price: 90, sort_order: 7 },
+  { category: 'Automação', name: 'Configuração de Hub/Central', description: 'Pareamento de dispositivos', suggested_price: 200, sort_order: 8 },
+  { category: 'Elétrica', name: 'Ponto Elétrico / Tomada', description: 'Passagem e acabamento', suggested_price: 95, sort_order: 9, unit: 'ponto' },
+  { category: 'Outro', name: 'Instalação de Interfone / Fechadura', description: 'Instalação completa e testes', suggested_price: 220, sort_order: 10 },
+  { category: 'Outro', name: 'Visita Técnica / Diagnóstico', description: 'Avaliação e orçamento no local', suggested_price: 120, sort_order: 11 },
+  // CFTV
+  {
+    category: 'CFTV', name: 'Kit 4 câmeras instalado', description: 'Câmeras, DVR, HD, fontes, conectores e mão de obra',
+    suggested_price: 1890, sort_order: 12, unit: 'kit', is_kit: true,
+    components: [c('Câmera HD 1080p', 4), c('DVR 4 canais', 1), c('HD 1TB para gravação', 1), c('Fonte 12V', 4), c('Conectores BNC/P4', 8), c('Mão de obra de instalação', 1, 'serviço')],
+  },
+  {
+    category: 'CFTV', name: 'Kit 8 câmeras instalado', description: 'Câmeras, DVR, HD, fontes, conectores e mão de obra',
+    suggested_price: 3490, sort_order: 13, unit: 'kit', is_kit: true,
+    components: [c('Câmera HD 1080p', 8), c('DVR 8 canais', 1), c('HD 2TB para gravação', 1), c('Fonte 12V', 8), c('Conectores BNC/P4', 16), c('Mão de obra de instalação', 1, 'serviço')],
+  },
+  { category: 'CFTV', name: 'Câmera adicional instalada', description: 'Câmera, fixação, conectores e configuração', suggested_price: 290, sort_order: 14 },
+  { category: 'CFTV', name: 'Cabo coaxial/UTP', description: 'Passagem de cabo por metro', suggested_price: 6, sort_order: 15, unit: 'm' },
+  { category: 'CFTV', name: 'HD para gravação', description: 'Instalação e formatação no DVR/NVR', suggested_price: 450, sort_order: 16 },
+  { category: 'CFTV', name: 'Configuração de acesso remoto no celular', description: 'App no celular do cliente com acesso às câmeras', suggested_price: 80, sort_order: 17 },
+  // Redes
+  {
+    category: 'Redes', name: 'Kit rack 6U organizado', description: 'Rack, patch panel, organizador e mão de obra',
+    suggested_price: 1290, sort_order: 18, unit: 'kit', is_kit: true,
+    components: [c('Rack 6U', 1), c('Patch panel 24 portas', 1), c('Organizador de cabos', 1), c('Mão de obra de montagem e organização', 1, 'serviço')],
+  },
+  { category: 'Redes', name: 'Access point instalado e configurado', description: 'Fixação, cabeamento e configuração do Wi-Fi', suggested_price: 250, sort_order: 19 },
+  { category: 'Redes', name: 'Certificação/teste de ponto', description: 'Teste com relatório por ponto de rede', suggested_price: 25, sort_order: 20, unit: 'ponto' },
+  // Automação
+  {
+    category: 'Automação', name: 'Kit casa inteligente básico', description: 'Hub, 3 interruptores e configuração no app',
+    suggested_price: 1190, sort_order: 21, unit: 'kit', is_kit: true,
+    components: [c('Hub/central de automação', 1), c('Interruptor inteligente', 3), c('Configuração no app', 1, 'serviço')],
+  },
+  { category: 'Automação', name: 'Fechadura digital instalada', description: 'Instalação, ajuste da porta e cadastro de acessos', suggested_price: 350, sort_order: 22 },
+  { category: 'Automação', name: 'Configuração de cenas/rotinas', description: 'Cenas e rotinas no app do cliente', suggested_price: 150, sort_order: 23 },
+  // Elétrica
+  { category: 'Elétrica', name: 'Ponto de tomada/interruptor', description: 'Instalação com acabamento', suggested_price: 90, sort_order: 24, unit: 'ponto' },
+  { category: 'Elétrica', name: 'Troca de disjuntor', description: 'Substituição e teste do circuito', suggested_price: 80, sort_order: 25 },
+  { category: 'Elétrica', name: 'Instalação de quadro de distribuição', description: 'Montagem, identificação dos circuitos e testes', suggested_price: 650, sort_order: 26 },
+  { category: 'Elétrica', name: 'Visita técnica', description: 'Avaliação no local e orçamento', suggested_price: 100, sort_order: 27 },
 ];
+
+export const DEFAULT_CATALOG_TEMPLATES: CatalogTemplateItem[] = TEMPLATE_SEEDS.map((t, i) => ({
+  ...t,
+  id: `tpl-${i + 1}`,
+  is_active: true,
+  unit: t.unit || 'un',
+  is_kit: Boolean(t.is_kit),
+  components: t.components || [],
+}));
 
 const CACHE_KEY = 'propoz_app_config_cache_v1';
 const CACHE_TTL_MS = 1000 * 60 * 5; // 5 minutos
@@ -158,6 +213,9 @@ export async function fetchCatalogTemplates(includeInactive = false): Promise<Ca
         suggested_price: Number(row.suggested_price) || 0,
         is_active: row.is_active !== false,
         sort_order: Number(row.sort_order) || 0,
+        unit: normalizeUnit(row.unit),
+        is_kit: Boolean(row.is_kit),
+        components: normalizeComponents(row.components),
       }));
     }
   } catch {}
@@ -230,6 +288,9 @@ export async function seedServicesForCategories(userId: string, categories: stri
       price: Number(t.suggested_price) || 0,
       category: t.category,
       is_active: true,
+      unit: t.unit || 'un',
+      is_kit: t.is_kit,
+      components: t.components,
     }));
   if (rows.length === 0) return 0;
 
