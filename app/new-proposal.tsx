@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -36,7 +35,11 @@ import {
   getCompanyDisplayName,
   isProActive,
   openWhatsApp,
+  fetchMyProposalUsage,
+  isFreeLimitError,
   showAlert,
+  showFreeLimitAlert,
+  startOfMonthSaoPaulo,
 } from '../lib/helpers';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
@@ -158,38 +161,23 @@ export default function NewProposal() {
 
     if (isProActive(userProfile)) return true;
 
-    const effectiveLimit = getEffectiveFreeLimit(userProfile, cfg);
+    // Mesma fonte do bloqueio no banco; se a RPC falhar, conta as propostas do mês.
+    const usage = await fetchMyProposalUsage();
+    const effectiveLimit = usage?.limit || getEffectiveFreeLimit(userProfile, cfg);
+    let used = usage?.used ?? null;
 
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    if (used === null) {
+      const { count, error } = await supabase
+        .from('proposals')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .gte('created_at', startOfMonthSaoPaulo().toISOString());
+      if (error) return true; // o banco bloqueia de qualquer jeito
+      used = count ?? 0;
+    }
 
-    const { count, error } = await supabase
-      .from('proposals')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .gte('created_at', startOfMonth.toISOString());
-
-    if (error) return true;
-
-    if (count !== null && count >= effectiveLimit) {
-      if (Platform.OS === 'web') {
-        const goUpgrade =
-          typeof window !== 'undefined' &&
-          window.confirm(
-            `Você usou todas as ${effectiveLimit} propostas gratuitas do mês. Deseja fazer upgrade para o plano Pro?`
-          );
-        if (goUpgrade) router.push('/upgrade' as any);
-      } else {
-        Alert.alert(
-          'Limite de Propostas Atingido',
-          `Você usou todas as ${effectiveLimit} propostas gratuitas do mês. Faça o upgrade para criar de forma ilimitada!`,
-          [
-            { text: 'Cancelar', style: 'cancel' },
-            { text: 'Fazer Upgrade', onPress: () => router.push('/upgrade' as any) },
-          ]
-        );
-      }
+    if (used >= effectiveLimit) {
+      showFreeLimitAlert(() => router.push('/upgrade' as any), effectiveLimit);
       return false;
     }
     return true;
@@ -494,6 +482,10 @@ export default function NewProposal() {
         router.replace('/proposals');
       }
     } catch (e: any) {
+      if (isFreeLimitError(e)) {
+        showFreeLimitAlert(() => router.push('/upgrade' as any));
+        return;
+      }
       reportAppError('newProposal.handleSave', e);
       showAlert('Erro ao salvar', e.message);
     } finally {

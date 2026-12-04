@@ -21,7 +21,10 @@ import {
   exportProposalPdf,
   getValidityStatus,
   openWhatsApp,
+  duplicateProposal,
+  isFreeLimitError,
   showAlert,
+  showFreeLimitAlert,
 } from '../../lib/helpers';
 import { supabase } from '../../lib/supabase';
 
@@ -125,35 +128,14 @@ export default function ProposalDetails() {
       } = await supabase.auth.getSession();
       const user = session?.user;
       if (!user) return;
-      const copyPayload: Record<string, any> = {
-        user_id: user.id,
-        client_name: `${proposal.client_name} (Cópia)`,
-        client_id: proposal.client_id || null,
-        items: proposal.items || [],
-        value: Number(proposal.value) || 0,
-        status: 'enviada',
-        is_archived: false,
-        payment_method: proposal.payment_method || 'PIX / À vista',
-        warranty: proposal.warranty || '',
-        execution_time: proposal.execution_time || 'Imediato',
-        notes: proposal.notes || '',
-        service_type: proposal.service_type || 'Serviço',
-      };
-
-      let { data: newProp, error } = await supabase
-        .from('proposals')
-        .insert([{ ...copyPayload, validity: proposal.validity || '7 dias' }])
-        .select('id')
-        .single();
-
-      if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('validity'))) {
-        const retry = await supabase.from('proposals').insert([copyPayload]).select('id').single();
-        newProp = retry.data;
-        error = retry.error;
-      }
+      const { data: newProp, error } = await duplicateProposal(proposal, user.id, 'id');
       if (error) throw error;
       if (newProp) router.replace(`/edit-proposal/${newProp.id}` as any);
     } catch (e: any) {
+      if (isFreeLimitError(e)) {
+        showFreeLimitAlert(() => router.push('/upgrade' as any));
+        return;
+      }
       showAlert('Erro', e?.message || 'Não foi possível duplicar.');
     } finally {
       setBusyAction(false);

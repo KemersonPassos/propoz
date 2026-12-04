@@ -375,3 +375,86 @@ export async function uploadCompanyLogo(userId: string): Promise<string | null> 
     throw err;
   }
 }
+
+// ---------- Limite do plano Free (garantido no banco: 20261206_enforce_free_limit.sql) ----------
+
+export const FREE_LIMIT_ERROR = 'LIMITE_FREE_ATINGIDO';
+
+/** Erro que o trigger enforce_free_proposal_limit dispara ao passar do limite. */
+export function isFreeLimitError(error: any): boolean {
+  const text = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`;
+  return text.includes(FREE_LIMIT_ERROR);
+}
+
+/** Primeiro instante do mês corrente no fuso America/Sao_Paulo (UTC-3, sem horário de verão). */
+export function startOfMonthSaoPaulo(now: Date = new Date()): Date {
+  const sp = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+  return new Date(Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), 1, 3, 0, 0, 0));
+}
+
+/** Alerta padrão de limite atingido, com atalho para a tela de upgrade. */
+export function showFreeLimitAlert(onUpgrade: () => void, limit?: number | null) {
+  const qty = limit && limit > 0 ? `todas as ${limit}` : 'todas as';
+  if (Platform.OS === 'web') {
+    const goUpgrade =
+      typeof window !== 'undefined' &&
+      window.confirm(`Você usou ${qty} propostas gratuitas do mês. Deseja fazer upgrade para o plano Pro?`);
+    if (goUpgrade) onUpgrade();
+    return;
+  }
+  Alert.alert(
+    'Limite de Propostas Atingido',
+    `Você usou ${qty} propostas gratuitas do mês. Faça o upgrade para criar de forma ilimitada!`,
+    [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Fazer Upgrade', onPress: onUpgrade },
+    ]
+  );
+}
+
+export type ProposalUsage = { used: number; limit: number; is_pro: boolean };
+
+/** Uso do mês pela mesma fonte que o banco usa para bloquear (RPC get_my_proposal_usage). */
+export async function fetchMyProposalUsage(): Promise<ProposalUsage | null> {
+  const { data, error } = await supabase.rpc('get_my_proposal_usage');
+  if (error || !data) return null;
+  return {
+    used: Number((data as any).used) || 0,
+    limit: Number((data as any).limit) || 0,
+    is_pro: !!(data as any).is_pro,
+  };
+}
+
+/**
+ * Duplica uma proposta do usuário (o INSERT conta no limite Free).
+ * Fotos não são copiadas: o caminho no storage é por proposta.
+ */
+export async function duplicateProposal(source: any, userId: string, select = '*') {
+  const copyPayload: Record<string, any> = {
+    user_id: userId,
+    client_name: `${source.client_name} (Cópia)`,
+    client_id: source.client_id || null,
+    items: source.items || [],
+    value: Number(source.value) || 0,
+    status: 'enviada',
+    is_archived: false,
+    payment_method: source.payment_method || 'PIX / À vista',
+    warranty: source.warranty || '',
+    execution_time: source.execution_time || 'Imediato',
+    notes: source.notes || '',
+    service_type: source.service_type || 'Serviço',
+  };
+
+  let { data, error } = await supabase
+    .from('proposals')
+    .insert([{ ...copyPayload, validity: source.validity || '7 dias' }])
+    .select(select)
+    .single();
+
+  if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('validity'))) {
+    const retry = await supabase.from('proposals').insert([copyPayload]).select(select).single();
+    data = retry.data;
+    error = retry.error;
+  }
+  return { data: data as any, error };
+}
