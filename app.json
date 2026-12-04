@@ -19,7 +19,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.propoz.app"
     },
     "web": {
       "output": "static",
@@ -53,6 +54,20 @@
     },
     "runtimeVersion": {
       "policy": "fingerprint"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1d0518b3-fabf-421c-823a-2bb19889f268"
+      }
+    },
+    "owner": "kemerson",
+    "updates": {
+      "url": "https://u.expo.dev/1d0518b3-fabf-421c-823a-2bb19889f268"
     }
   }
 }
