@@ -9,13 +9,14 @@ proposta profissional em menos de 4 minutos, enviarem pelo WhatsApp e serem avis
 quando o cliente abre. Fundador solo, não-desenvolvedor; o código é feito com IA.
 
 - Free: 5 propostas/mês
-- Pro: R$ 29,90/mês ou plano anual
+- Pro: R$ 19,90/mês ou plano anual (valor vigente em `app_config.pro_price_brl`)
 
 ## Fase atual: PRÉ-LANÇAMENTO
 
 Objetivo único: publicar na Google Play e validar a jornada completa
 (cadastro → proposta → envio no WhatsApp → cliente abre → assinatura Pro).
 
+- Exceção ao freeze autorizada em 2026-12-04: tarefas 0 a 6 do prompt de diferenciais.
 - **Feature freeze.** Nada de funcionalidade nova até o lançamento, a menos que o Kemerson
   peça explicitamente sabendo disso. Se ele pedir, lembre do freeze uma vez e siga a decisão dele.
 - Correções que bloqueiam o lançamento têm prioridade sobre tudo.

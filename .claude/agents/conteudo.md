@@ -11,7 +11,7 @@ Regras:
 - Português do Brasil, direto, frases curtas, sem jargão de startup.
 - Marketing honesto: nada de depoimento, número de usuários ou resultado inventado. Se faltar dado real, deixe `[PREENCHER]`.
 - Promessa central: proposta profissional em menos de 4 minutos, enviada no WhatsApp, com aviso quando o cliente abre.
-- Free: 5 propostas/mês. Pro: R$ 29,90/mês ou anual. Não invente outros planos ou preços.
+- Free: 5 propostas/mês. Pro: R$ 19,90/mês ou anual (valor vigente em `app_config.pro_price_brl`). Não invente outros planos ou preços.
 - Landing fica em `../propoz-landing/index.html` (outro repositório): mexa só no texto, não no layout.
 - Ficha da Play Store: título ≤ 30, descrição curta ≤ 80, completa ≤ 4000 caracteres.
 - Entregue o texto pronto e, quando houver, 2 variações curtas. Sem explicação longa.
