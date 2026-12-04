@@ -1,4 +1,4 @@
-import { ScrollViewStyleReset } from 'expo-router/html';
+import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
 /**
@@ -7,8 +7,11 @@ import type { PropsWithChildren } from 'react';
  * além de definir Cool Porcelain (#F4F7FB) e suavização tipográfica.
  */
 export default function Root({ children }: PropsWithChildren) {
+  // Desde o Expo Router 58 os <script>/<link> do bundle chegam por aqui.
+  // Sem renderizar headNodes/bodyNodes o HTML sai sem JS e a página nunca carrega.
+  const { htmlAttributes, bodyAttributes, headNodes, bodyNodes } = useServerDocumentContext();
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" {...htmlAttributes}>
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
@@ -42,8 +45,12 @@ export default function Root({ children }: PropsWithChildren) {
             `,
           }}
         />
+        {headNodes}
       </head>
-      <body>{children}</body>
+      <body {...bodyAttributes}>
+        {children}
+        {bodyNodes}
+      </body>
     </html>
   );
 }
