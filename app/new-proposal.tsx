@@ -49,6 +49,8 @@ import { maybeAskPushPermission } from '../lib/pushNotifications';
 import { PhotoDraft, syncProposalPhotos } from '../lib/proposalPhotos';
 import PhotoPicker from '../components/proposal/PhotoPicker';
 import TechSpecs from '../components/proposal/TechSpecs';
+import OptionsBuilder from '../components/proposal/OptionsBuilder';
+import { ProposalOption, isOptionsProError, useProposalOptions } from '../lib/proposalOptions';
 
 const BrandLogoFallback = () => (
   <View style={s.logoContainer}>
@@ -68,6 +70,7 @@ export default function NewProposal() {
   const [focusedField, setFocusedField] = useState<'name' | 'phone' | null>(null);
   const [services, setServices] = useState<any[]>([]);
   const [selectedItems, setSelectedItems] = useState<Record<string, any>>({});
+  const proposalOptions = useProposalOptions(selectedItems, setSelectedItems);
   const [loading, setLoading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -368,7 +371,20 @@ export default function NewProposal() {
       if (!user) throw new Error('Usuário não autenticado');
 
       const positiveItems = Object.values(selectedItems);
-      const itemsArray = buildItemsWithDiscount();
+      // Com opções (Pro): items/value = opção recomendada; todas vão em `options`.
+      let itemsArray = buildItemsWithDiscount();
+      let valueToSave = finalTotal;
+      let optionsPayload: ProposalOption[] | null = null;
+      if (proposalOptions.enabled) {
+        const built = proposalOptions.buildPayload(discountMode, parsedDiscountRaw);
+        if ('error' in built) {
+          showAlert('Opções', built.error);
+          return;
+        }
+        optionsPayload = built.options;
+        itemsArray = built.main.items;
+        valueToSave = built.main.value;
+      }
       const mainService = positiveItems.reduce(
         (prev: any, curr: any) =>
           (Number(prev?.price) || 0) * (Number(prev?.qty) || 0) >=
@@ -434,7 +450,7 @@ export default function NewProposal() {
       const basePayload = {
         client_name: cleanName,
         client_id: finalClientId,
-        value: finalTotal,
+        value: valueToSave,
         user_id: user.id,
         items: itemsArray,
         status: 'enviada',
@@ -443,6 +459,7 @@ export default function NewProposal() {
         execution_time: prazo,
         notes: observacoes,
         ...(normalizeTechSpecs(techSpecs).length > 0 ? { tech_specs: normalizeTechSpecs(techSpecs) } : {}),
+        ...(optionsPayload ? { options: optionsPayload } : {}),
       };
 
       let { data, error } = await supabase
@@ -491,9 +508,10 @@ export default function NewProposal() {
           ...data,
           client_name: cleanName,
           client_phone: cleanPhone,
-          value: finalTotal,
+          value: valueToSave,
           validity: validade,
           items: itemsArray,
+          options: optionsPayload,
           payment_method: pagamento,
           warranty: garantia,
           execution_time: prazo,
@@ -511,6 +529,11 @@ export default function NewProposal() {
     } catch (e: any) {
       if (isFreeLimitError(e)) {
         showFreeLimitAlert(() => router.push('/upgrade' as any));
+        return;
+      }
+      if (isOptionsProError(e)) {
+        showAlert('Plano Pro', 'Opções de pacote para o cliente escolher são do plano Pro.');
+        router.push('/upgrade' as any);
         return;
       }
       reportAppError('newProposal.handleSave', e);
@@ -723,6 +746,29 @@ export default function NewProposal() {
                 })}
               </ScrollView>
             )}
+
+            <OptionsBuilder
+              isPro={isProActive(profile)}
+              drafts={proposalOptions.drafts}
+              active={proposalOptions.active}
+              totals={proposalOptions.totals(discountMode, parsedDiscountRaw)}
+              onEnable={() => {
+                if (Object.keys(selectedItems).length === 0) {
+                  showAlert('Opções', 'Escolha primeiro os itens da opção base; eles serão copiados para as 3 opções.');
+                  return;
+                }
+                proposalOptions.enable();
+              }}
+              onDisable={proposalOptions.disable}
+              onSwitch={proposalOptions.switchTo}
+              onRename={proposalOptions.rename}
+              onRecommend={proposalOptions.setRecommended}
+              onRemove={proposalOptions.remove}
+              onUpgrade={() => {
+                showAlert('Plano Pro', 'Oferecer opções de pacote para o cliente escolher é do plano Pro.');
+                router.push('/upgrade' as any);
+              }}
+            />
 
             {/* ITENS AVULSOS ADICIONADOS */}
             {customItemsSelected.length > 0 && (

@@ -18,11 +18,18 @@ import PremiumHeader from '../../components/ui/PremiumHeader';
 import ResponsiveContainer from '../../components/ui/ResponsiveContainer';
 import { C, SHADOWS } from '../../constants/colors';
 import { FONT_DISPLAY, TABULAR_NUMS } from '../../constants/typography';
-import { showAlert } from '../../lib/helpers';
+import { isProActive, showAlert } from '../../lib/helpers';
 import { TechSpec, isKitItem, normalizeTechSpecs, normalizeUnit } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoPicker from '../../components/proposal/PhotoPicker';
 import TechSpecs from '../../components/proposal/TechSpecs';
+import OptionsBuilder from '../../components/proposal/OptionsBuilder';
+import {
+  ProposalOption,
+  isOptionsProError,
+  normalizeOptions,
+  useProposalOptions,
+} from '../../lib/proposalOptions';
 import {
   PhotoDraft,
   ProposalPhoto,
@@ -45,6 +52,9 @@ export default function EditProposal() {
   const [clientPhone, setClientPhone] = useState('');
   const [services, setServices] = useState<any[]>([]);
   const [selectedItems, setSelectedItems] = useState<Record<string, any>>({});
+  const proposalOptions = useProposalOptions(selectedItems, setSelectedItems);
+  const loadOptions = proposalOptions.load;
+  const [isPro, setIsPro] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -83,7 +93,7 @@ export default function EditProposal() {
           return;
         }
 
-        const [catRes, propRes] = await Promise.all([
+        const [catRes, propRes, profRes] = await Promise.all([
           supabase
             .from('services')
             .select('*')
@@ -96,7 +106,9 @@ export default function EditProposal() {
             .eq('id', proposalId)
             .eq('user_id', user.id)
             .single(),
+          supabase.from('profiles').select('plan, plan_expires_at').eq('id', user.id).maybeSingle(),
         ]);
+        setIsPro(isProActive(profRes.data));
 
         if (propRes.error || !propRes.data) throw propRes.error || new Error('Proposta não encontrada');
 
@@ -139,6 +151,8 @@ export default function EditProposal() {
             };
           });
           setSelectedItems(initialItems);
+          // Proposta com opções: abre na recomendada, com as abas carregadas.
+          loadOptions(normalizeOptions(prop.options));
         }
       } catch (err) {
         reportAppError('editProposal.loadData', err, { proposalId });
@@ -149,7 +163,7 @@ export default function EditProposal() {
       }
     }
     if (proposalId) loadData();
-  }, [proposalId]);
+  }, [proposalId, loadOptions]);
 
   const updateQuantity = (service: any, amount: number) => {
     setSelectedItems((prev) => {
@@ -246,6 +260,19 @@ export default function EditProposal() {
       return;
     }
 
+    // Com opções (Pro): items/value = opção recomendada.
+    let optionsPayload: ProposalOption[] | null = null;
+    let optionMain: ProposalOption | null = null;
+    if (proposalOptions.enabled) {
+      const built = proposalOptions.buildPayload(discountMode, parsedDiscountRaw);
+      if ('error' in built) {
+        showAlert('Opções', built.error);
+        return;
+      }
+      optionsPayload = built.options;
+      optionMain = built.main;
+    }
+
     setSaving(true);
     try {
       const itemsArray =
@@ -289,8 +316,9 @@ export default function EditProposal() {
 
       const baseUpdate = {
         client_name: clientName.trim(),
-        items: itemsArray,
-        value: finalTotal,
+        items: optionMain ? optionMain.items : itemsArray,
+        value: optionMain ? optionMain.value : finalTotal,
+        options: optionsPayload,
         service_type: `${mainService.category || 'Serviço'} · ${positiveItems.length} ${
           positiveItems.length === 1 ? 'item' : 'itens'
         }`,
@@ -331,6 +359,11 @@ export default function EditProposal() {
       showAlert('Sucesso', 'Orçamento atualizado!');
       router.replace(`/proposal/${proposalId}` as any);
     } catch (error: any) {
+      if (isOptionsProError(error)) {
+        showAlert('Plano Pro', 'Opções de pacote para o cliente escolher são do plano Pro.');
+        router.push('/upgrade' as any);
+        return;
+      }
       reportAppError('editProposal.handleUpdate', error, { proposalId });
       showAlert('Erro', error.message || 'Não foi possível atualizar.');
     } finally {
@@ -386,6 +419,31 @@ export default function EditProposal() {
                   />
                 </>
               )}
+            </View>
+
+            <View style={{ marginTop: 14 }}>
+              <OptionsBuilder
+                isPro={isPro}
+                drafts={proposalOptions.drafts}
+                active={proposalOptions.active}
+                totals={proposalOptions.totals(discountMode, parsedDiscountRaw)}
+                onEnable={() => {
+                  if (Object.keys(selectedItems).length === 0) {
+                    showAlert('Opções', 'Escolha primeiro os itens da opção base.');
+                    return;
+                  }
+                  proposalOptions.enable();
+                }}
+                onDisable={proposalOptions.disable}
+                onSwitch={proposalOptions.switchTo}
+                onRename={proposalOptions.rename}
+                onRecommend={proposalOptions.setRecommended}
+                onRemove={proposalOptions.remove}
+                onUpgrade={() => {
+                  showAlert('Plano Pro', 'Oferecer opções de pacote para o cliente escolher é do plano Pro.');
+                  router.push('/upgrade' as any);
+                }}
+              />
             </View>
 
             {extraProposalItems.length > 0 && (

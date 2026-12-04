@@ -29,6 +29,8 @@ import {
 import { formatQtyUnit, isKitItem, normalizeTechSpecs } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoGallery from '../../components/proposal/PhotoGallery';
+import OptionCards from '../../components/proposal/OptionCards';
+import { normalizeOptions, recommendedOption } from '../../lib/proposalOptions';
 import { TechSpecsList } from '../../components/proposal/TechSpecs';
 import { supabase } from '../../lib/supabase';
 
@@ -237,6 +239,23 @@ export default function ProposalDetails() {
             </View>
           )}
 
+          {normalizeOptions(proposal.options).length > 0 && (
+            <View style={styles.specsCard}>
+              <OptionCards
+                options={normalizeOptions(proposal.options)}
+                selectedId={
+                  proposal.chosen_option_id || recommendedOption(normalizeOptions(proposal.options))?.id || null
+                }
+                locked={proposal.status === 'fechada'}
+              />
+              {proposal.status !== 'fechada' && (
+                <Text style={styles.optionsHint}>
+                  O cliente escolhe a opção na página da proposta. Abaixo: a recomendada.
+                </Text>
+              )}
+            </View>
+          )}
+
           <Text style={styles.sectionLabel}>ITENS E VALORES</Text>
           <View style={styles.itemsCard}>
             {proposal.items && proposal.items.length > 0 ? (
@@ -413,6 +432,7 @@ export default function ProposalDetails() {
 }
 
 const styles = StyleSheet.create({
+  optionsHint: { fontSize: 12, color: C.muted, marginTop: 8 },
   specsCard: {
     marginTop: 18,
     backgroundColor: '#fff',

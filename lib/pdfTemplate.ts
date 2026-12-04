@@ -1,3 +1,4 @@
+import { normalizeOptions } from './proposalOptions';
 import { normalizePhotos, photoPublicUrl } from './proposalPhotos';
 import { formatQtyUnit, isKitItem, normalizeComponents, normalizeTechSpecs } from './units';
 
@@ -35,6 +36,8 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
   const items: any[] = Array.isArray(proposalData.items) ? proposalData.items : [];
   const photos = normalizePhotos(proposalData.photos);
   const techSpecs = normalizeTechSpecs(proposalData.tech_specs);
+  const options = normalizeOptions(proposalData.options);
+  const chosenId = proposalData.chosen_option_id || null;
 
   const discountTotal = items.reduce((acc: number, item: any) => {
     const lt = (Number(item.price) || 0) * (Number(item.qty) || 1);
@@ -255,6 +258,15 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
     line-height: 1.3;
   }
   .item-desc { font-size: 12px; color: #64748b; margin-top: 2px; }
+  .opt-grid { display: flex; gap: 10px; padding: 0 20px 18px; }
+  .opt { flex: 1; border: 1px solid #BFDBFE; border-radius: 10px; padding: 12px; page-break-inside: avoid; }
+  .opt-rec { border: 2px solid #1A56DB; }
+  .opt-chosen { background: #EFF6FF; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .opt-tag { display: inline-block; background: #1A56DB; color: #fff; font-size: 9px; font-weight: 800; letter-spacing: .06em; padding: 2px 6px; border-radius: 4px; margin-bottom: 6px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .opt-tag-chosen { background: #15803D; }
+  .opt-label { font-size: 14px; font-weight: 800; color: #0f172a; }
+  .opt-value { font-size: 17px; font-weight: 800; color: #1A56DB; margin-top: 2px; }
+  .opt-items { margin: 8px 0 0; padding-left: 14px; font-size: 11px; color: #475569; line-height: 1.45; }
   .specs { padding: 0 20px 14px; }
   .spec-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #F1F5F9; font-size: 13px; }
   .spec-row:last-child { border-bottom: none; }
@@ -416,6 +428,26 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
 
 <!-- BODY -->
 <div class="body">
+
+  <!-- OPÇÕES -->
+  ${options.length > 0 ? `
+  <div class="card">
+    <div class="card-title">${chosenId ? 'Opções oferecidas' : 'Opções para você escolher'}</div>
+    <div class="opt-grid">
+      ${options.map((o) => {
+        const lines = o.items.filter((it: any) => !(it?.isDiscount || Number(it?.price) < 0));
+        const isChosen = chosenId === o.id;
+        return `
+      <div class="opt${o.recommended ? ' opt-rec' : ''}${isChosen ? ' opt-chosen' : ''}">
+        ${isChosen ? '<div class="opt-tag opt-tag-chosen">ESCOLHIDA</div>' : o.recommended ? '<div class="opt-tag">RECOMENDADO</div>' : ''}
+        <div class="opt-label">${escapeHtml(o.label)}</div>
+        <div class="opt-value tabular">R$ ${fmtBRL(o.value)}</div>
+        <ul class="opt-items">${lines.map((it: any) => `<li>${escapeHtml(formatQtyUnit(it.qty, it.unit))} · ${escapeHtml(it.name)}</li>`).join('')}</ul>
+      </div>`;
+      }).join('')}
+    </div>
+  </div>
+  ` : ''}
 
   <!-- SERVIÇOS E MATERIAIS -->
   <div class="card">

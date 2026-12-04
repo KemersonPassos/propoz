@@ -32,6 +32,8 @@ import {
 import { formatQtyUnit, isKitItem, normalizeTechSpecs } from '../../lib/units';
 import { KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoGallery from '../../components/proposal/PhotoGallery';
+import OptionCards from '../../components/proposal/OptionCards';
+import { normalizeOptions, recommendedOption } from '../../lib/proposalOptions';
 import { TechSpecsList } from '../../components/proposal/TechSpecs';
 import { normalizePhotos } from '../../lib/proposalPhotos';
 import { reportAppError } from '../../lib/logger';
@@ -73,6 +75,7 @@ export default function ViewProposal() {
   const [isOwnerPreview, setIsOwnerPreview] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (shareId) {
@@ -121,6 +124,8 @@ export default function ViewProposal() {
         }
       }
 
+      const opts = normalizeOptions(pureProposal.options);
+      setChosenOptionId(pureProposal.chosen_option_id || recommendedOption(opts)?.id || null);
       setProposal(pureProposal);
     } catch (error) {
       reportAppError('publicView.loadProposal', error, { shareId });
@@ -134,14 +139,21 @@ export default function ViewProposal() {
     if (!proposal) return;
     try {
       setApproving(true);
+      const opts = normalizeOptions(proposal.options);
+      const chosen = opts.find((o) => o.id === chosenOptionId) || recommendedOption(opts);
       const { error } = await supabase.rpc('approve_public_proposal', {
         p_ref: proposal.share_id || proposal.id,
+        ...(chosen ? { p_option_id: chosen.id } : {}),
       });
 
       if (error) throw error;
 
       setConfirmApproveModal(false);
-      setProposal({ ...proposal, status: 'fechada' });
+      setProposal({
+        ...proposal,
+        status: 'fechada',
+        ...(chosen ? { chosen_option_id: chosen.id, items: chosen.items, value: chosen.value } : {}),
+      });
       setShowConfetti(true);
     } catch (err) {
       reportAppError('publicView.handleApprove', err, { proposalId: proposal?.id });
@@ -160,9 +172,14 @@ export default function ViewProposal() {
     }
 
     const firstName = vendor?.owner_name?.split(' ')[0] || '';
+    const opts = normalizeOptions(proposal?.options);
+    const chosen = opts.find((o) => o.id === (proposal?.chosen_option_id || chosenOptionId));
+    const optionTxt = chosen
+      ? ` Escolhi a opção *${chosen.label}* (R$ ${chosen.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}).`
+      : '';
     const msg =
       proposal?.status === 'fechada'
-        ? `Olá ${firstName}! Acabei de aprovar a proposta para *${proposal.client_name}*. Podemos alinhar os próximos passos?`
+        ? `Olá ${firstName}! Acabei de aprovar a proposta para *${proposal.client_name}*.${optionTxt} Podemos alinhar os próximos passos?`
         : `Olá ${firstName}, recebi a proposta para *${proposal.client_name}* e gostaria de falar com você.`;
 
     openWhatsApp(msg, phoneToUse);
@@ -197,7 +214,17 @@ export default function ViewProposal() {
     );
   }
 
-  const items = Array.isArray(proposal.items) ? proposal.items : [];
+  // Com opções: a página mostra os itens/valor da opção selecionada.
+  const options = normalizeOptions(proposal.options);
+  const isApproved = proposal.status === 'fechada';
+  const selectedOption =
+    options.find((o) => o.id === (isApproved ? proposal.chosen_option_id || chosenOptionId : chosenOptionId)) ||
+    recommendedOption(options);
+  const items = selectedOption
+    ? selectedOption.items
+    : Array.isArray(proposal.items)
+      ? proposal.items
+      : [];
   const createdAt = proposal.created_at
     ? new Date(proposal.created_at).toLocaleDateString('pt-BR')
     : '';
@@ -207,7 +234,9 @@ export default function ViewProposal() {
   const hasExecution = proposal.execution_time && proposal.execution_time.trim() !== '';
   const hasWarranty = proposal.warranty && proposal.warranty.trim() !== '';
   const hasPayment = proposal.payment_method && proposal.payment_method.trim() !== '';
-  const totalValue = Number(proposal.total_value ?? proposal.value ?? 0);
+  const totalValue = selectedOption
+    ? selectedOption.value
+    : Number(proposal.total_value ?? proposal.value ?? 0);
 
   const discountTotal = items.reduce((acc: number, item: any) => {
     const lt = (Number(item.price) || 0) * (Number(item.qty) || 1);
@@ -290,8 +319,21 @@ export default function ViewProposal() {
         {/* BODY COM LEVE SOBREPOSIÇÃO */}
         <View style={s.bodyPadding}>
           <ResponsiveContainer maxWidth={640}>
+            {options.length > 0 && (
+              <View style={[s.card, { padding: 18 }]}>
+                <OptionCards
+                  options={options}
+                  selectedId={selectedOption?.id || null}
+                  onSelect={isOwnerPreview ? undefined : setChosenOptionId}
+                  locked={isApproved}
+                />
+              </View>
+            )}
+
             <View style={s.card}>
-              <Text style={s.secLabel}>SERVIÇOS E MATERIAIS</Text>
+              <Text style={s.secLabel}>
+                SERVIÇOS E MATERIAIS{selectedOption ? ` · ${selectedOption.label.toUpperCase()}` : ''}
+              </Text>
 
               {items.map((item: any, idx: number) => {
                 const qty = Number(item.qty) || 1;
@@ -506,6 +548,11 @@ export default function ViewProposal() {
               <Text style={[{ fontWeight: '800', color: C.greenValue }, TABULAR_NUMS]}>
                 R$ {totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </Text>
+              {selectedOption ? (
+                <Text>
+                  {' '}(opção <Text style={{ fontWeight: '700' }}>{selectedOption.label}</Text>)
+                </Text>
+              ) : null}
               ?
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 22 }}>

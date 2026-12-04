@@ -448,6 +448,14 @@ export async function duplicateProposal(source: any, userId: string, select = '*
   if (Array.isArray(source.tech_specs) && source.tech_specs.length > 0) {
     copyPayload.tech_specs = source.tech_specs;
   }
+  // Opções: a cópia volta para a recomendada como base (a original pode ter sido
+  // aprovada com outra) e recomeça sem escolha do cliente.
+  if (Array.isArray(source.options) && source.options.length >= 2) {
+    copyPayload.options = source.options;
+    const rec = source.options.find((o: any) => o?.recommended) || source.options[0];
+    copyPayload.items = rec?.items || copyPayload.items;
+    copyPayload.value = Number(rec?.value) || copyPayload.value;
+  }
 
   let { data, error } = await supabase
     .from('proposals')
@@ -457,6 +465,17 @@ export async function duplicateProposal(source: any, userId: string, select = '*
 
   if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('validity'))) {
     const retry = await supabase.from('proposals').insert([copyPayload]).select(select).single();
+    data = retry.data;
+    error = retry.error;
+  }
+  // Pro venceu: duplica sem as opções (só a recomendada).
+  if (error && copyPayload.options && String(error.message || '').includes('OPCOES_SO_PRO')) {
+    delete copyPayload.options;
+    const retry = await supabase
+      .from('proposals')
+      .insert([{ ...copyPayload, validity: source.validity || '7 dias' }])
+      .select(select)
+      .single();
     data = retry.data;
     error = retry.error;
   }
