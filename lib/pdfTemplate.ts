@@ -1,3 +1,4 @@
+import { normalizePhotos, photoPublicUrl } from './proposalPhotos';
 import { formatQtyUnit, isKitItem, normalizeComponents } from './units';
 
 function escapeHtml(value: unknown): string {
@@ -32,6 +33,7 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
   const warranty = escapeHtml(proposalData.warranty || '');
   const paymentMethod = escapeHtml(proposalData.payment_method || '');
   const items: any[] = Array.isArray(proposalData.items) ? proposalData.items : [];
+  const photos = normalizePhotos(proposalData.photos);
 
   const discountTotal = items.reduce((acc: number, item: any) => {
     const lt = (Number(item.price) || 0) * (Number(item.qty) || 1);
@@ -252,6 +254,10 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
     line-height: 1.3;
   }
   .item-desc { font-size: 12px; color: #64748b; margin-top: 2px; }
+  .photo-grid { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 18px; }
+  .photo-cell { width: calc(25% - 8px); page-break-inside: avoid; }
+  .photo-cell img { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; border: 1px solid #E8EEF5; }
+  .photo-caption { font-size: 10px; color: #475569; margin-top: 3px; line-height: 1.3; }
   .kit-list { margin: 6px 0 0 0; padding-left: 16px; font-size: 12px; color: #475569; line-height: 1.5; }
   .item-price {
     font-size: 15px;
@@ -433,6 +439,20 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
       <div class="total-value">R$ ${fmtBRL(totalValue)}</div>
     </div>
   </div>
+
+  <!-- FOTOS DO LOCAL -->
+  ${photos.length > 0 ? `
+  <div class="card">
+    <div class="card-title">Fotos do local</div>
+    <div class="photo-grid">
+      ${photos.map((p) => `
+      <div class="photo-cell">
+        <img src="${escapeHtml(photoPublicUrl(p.path))}" alt="" />
+        ${p.caption ? `<div class="photo-caption">${escapeHtml(p.caption)}</div>` : ''}
+      </div>`).join('')}
+    </div>
+  </div>
+  ` : ''}
 
   <!-- OBSERVAÇÕES -->
   ${notes.trim() !== '' ? `

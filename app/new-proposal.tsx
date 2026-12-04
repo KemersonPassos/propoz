@@ -46,6 +46,8 @@ import { KitBadge, KitComponentsList } from '../components/proposal/KitInfo';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
 import { maybeAskPushPermission } from '../lib/pushNotifications';
+import { PhotoDraft, syncProposalPhotos } from '../lib/proposalPhotos';
+import PhotoPicker from '../components/proposal/PhotoPicker';
 
 const BrandLogoFallback = () => (
   <View style={s.logoContainer}>
@@ -100,6 +102,7 @@ export default function NewProposal() {
   const [prazo, setPrazo] = useState('Imediato');
   const [garantia, setGarantia] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [photoDrafts, setPhotoDrafts] = useState<PhotoDraft[]>([]);
 
   // Edição de preço
   const [editingService, setEditingService] = useState<any>(null);
@@ -463,6 +466,21 @@ export default function NewProposal() {
 
       if (error) throw error;
 
+      // Fotos sobem depois do insert: o caminho no storage precisa do id da proposta.
+      let savedPhotos: any[] = [];
+      if (data?.id && photoDrafts.length > 0) {
+        try {
+          const res = await syncProposalPhotos(user.id, data.id, photoDrafts);
+          savedPhotos = res.photos;
+          if (res.failed > 0) {
+            showAlert('Fotos', `A proposta foi salva, mas ${res.failed} foto(s) não subiram. Tente de novo em Editar.`);
+          }
+        } catch (photoErr) {
+          reportAppError('newProposal.photos', photoErr);
+          showAlert('Fotos', 'A proposta foi salva, mas as fotos não subiram. Tente de novo em Editar.');
+        }
+      }
+
       setShowPreview(false);
 
       if (shouldShare) {
@@ -477,6 +495,7 @@ export default function NewProposal() {
           warranty: garantia,
           execution_time: prazo,
           notes: observacoes,
+          photos: savedPhotos,
         });
 
         setTimeout(() => {
@@ -836,6 +855,8 @@ export default function NewProposal() {
             >
               <Text style={s.btnGhostText}>Gerenciar serviços no catálogo →</Text>
             </TouchableOpacity>
+
+            <PhotoPicker value={photoDrafts} onChange={setPhotoDrafts} />
 
             {/* DESCONTO OPCIONAL */}
             <View style={s.discountCard}>

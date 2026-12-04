@@ -31,6 +31,8 @@ import {
 } from '../../lib/helpers';
 import { formatQtyUnit, isKitItem } from '../../lib/units';
 import { KitComponentsList } from '../../components/proposal/KitInfo';
+import PhotoGallery from '../../components/proposal/PhotoGallery';
+import { normalizePhotos } from '../../lib/proposalPhotos';
 import { reportAppError } from '../../lib/logger';
 import { supabase } from '../../lib/supabase';
 
@@ -343,6 +345,12 @@ export default function ViewProposal() {
                 </Text>
               </View>
             </View>
+
+            {normalizePhotos(proposal.photos).length > 0 && (
+              <View style={[s.card, { padding: 18 }]}>
+                <PhotoGallery photos={proposal.photos} />
+              </View>
+            )}
 
             {proposal.notes && proposal.notes.trim() !== '' && (
               <View style={s.card}>

@@ -21,6 +21,14 @@ import { FONT_DISPLAY, TABULAR_NUMS } from '../../constants/typography';
 import { showAlert } from '../../lib/helpers';
 import { isKitItem, normalizeUnit } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
+import PhotoPicker from '../../components/proposal/PhotoPicker';
+import {
+  PhotoDraft,
+  ProposalPhoto,
+  draftsFromPhotos,
+  normalizePhotos,
+  syncProposalPhotos,
+} from '../../lib/proposalPhotos';
 import { reportAppError } from '../../lib/logger';
 import { supabase } from '../../lib/supabase';
 
@@ -49,6 +57,8 @@ export default function EditProposal() {
   const [prazo, setPrazo] = useState('Imediato');
   const [garantia, setGarantia] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [photoDrafts, setPhotoDrafts] = useState<PhotoDraft[]>([]);
+  const [previousPhotos, setPreviousPhotos] = useState<ProposalPhoto[]>([]);
 
   // Item avulso & edição de preço
   const [customModalVisible, setCustomModalVisible] = useState(false);
@@ -97,6 +107,8 @@ export default function EditProposal() {
         setPrazo(prop.execution_time || 'Imediato');
         setGarantia(prop.warranty || '');
         setObservacoes(prop.notes || '');
+        setPreviousPhotos(normalizePhotos(prop.photos));
+        setPhotoDrafts(draftsFromPhotos(prop.photos));
 
         if (prop.client_id) {
           const { data: cl } = await supabase
@@ -301,6 +313,17 @@ export default function EditProposal() {
       }
 
       if (error) throw error;
+
+      try {
+        const res = await syncProposalPhotos(user.id, String(proposalId), photoDrafts, previousPhotos);
+        if (res.failed > 0) {
+          showAlert('Fotos', `${res.failed} foto(s) não subiram. As demais alterações foram salvas.`);
+        }
+      } catch (photoErr) {
+        reportAppError('editProposal.photos', photoErr, { proposalId });
+        showAlert('Fotos', 'As alterações foram salvas, mas as fotos não foram atualizadas.');
+      }
+
       showAlert('Sucesso', 'Orçamento atualizado!');
       router.replace(`/proposal/${proposalId}` as any);
     } catch (error: any) {
@@ -444,6 +467,8 @@ export default function EditProposal() {
                 </View>
               );
             })}
+
+            <PhotoPicker value={photoDrafts} onChange={setPhotoDrafts} />
 
             <View style={[styles.card, { marginTop: 14 }]}>
               <Text style={styles.label}>DESCONTO OPCIONAL</Text>

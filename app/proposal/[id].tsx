@@ -28,6 +28,7 @@ import {
 } from '../../lib/helpers';
 import { formatQtyUnit, isKitItem } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
+import PhotoGallery from '../../components/proposal/PhotoGallery';
 import { supabase } from '../../lib/supabase';
 
 export default function ProposalDetails() {
@@ -289,6 +290,10 @@ export default function ProposalDetails() {
                 R$ {Number(proposal.total_value ?? proposal.value).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </Text>
             </View>
+          </View>
+
+          <View style={{ marginTop: 18 }}>
+            <PhotoGallery photos={proposal.photos} />
           </View>
 
           {(proposal.payment_method || proposal.execution_time || proposal.warranty || proposal.notes) && (
