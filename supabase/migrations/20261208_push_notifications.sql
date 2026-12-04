@@ -108,24 +108,25 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  -- Filtros baratos antes de sair para a rede (a edge function confere de novo).
-  SELECT f.is_pro INTO v_is_pro FROM public.free_limit_for(NEW.user_id) f;
-  IF NOT COALESCE(v_is_pro, false) THEN
-    RETURN NEW;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.push_tokens t WHERE t.user_id = NEW.user_id) THEN
-    RETURN NEW;
-  END IF;
-
-  SELECT s.decrypted_secret INTO v_url FROM vault.decrypted_secrets s WHERE s.name = 'notify_proposal_url';
-  SELECT s.decrypted_secret INTO v_secret FROM vault.decrypted_secrets s WHERE s.name = 'notify_proposal_secret';
-  IF v_url IS NULL OR v_secret IS NULL THEN
-    RAISE LOG 'notify_proposal_status_change: segredos notify_proposal_url/notify_proposal_secret ausentes no Vault';
-    RETURN NEW;
-  END IF;
-
-  -- Falha aqui NUNCA pode impedir o cliente de abrir/aprovar a proposta.
+  -- TUDO daqui para baixo fica protegido: nenhuma falha (Vault, permissão,
+  -- pg_net) pode desfazer a abertura/aprovação feita pelo cliente.
   BEGIN
+    -- Filtros baratos antes de sair para a rede (a edge function confere de novo).
+    SELECT f.is_pro INTO v_is_pro FROM public.free_limit_for(NEW.user_id) f;
+    IF NOT COALESCE(v_is_pro, false) THEN
+      RETURN NEW;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.push_tokens t WHERE t.user_id = NEW.user_id) THEN
+      RETURN NEW;
+    END IF;
+
+    SELECT s.decrypted_secret INTO v_url FROM vault.decrypted_secrets s WHERE s.name = 'notify_proposal_url';
+    SELECT s.decrypted_secret INTO v_secret FROM vault.decrypted_secrets s WHERE s.name = 'notify_proposal_secret';
+    IF v_url IS NULL OR v_secret IS NULL THEN
+      RAISE LOG 'notify_proposal_status_change: segredos notify_proposal_url/notify_proposal_secret ausentes no Vault';
+      RETURN NEW;
+    END IF;
+
     PERFORM net.http_post(
       url := v_url,
       body := jsonb_build_object('proposal_id', NEW.id, 'event', v_event),
@@ -136,9 +137,13 @@ BEGIN
       timeout_milliseconds := 5000
     );
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO public.system_logs (user_id, platform, scope, message, metadata)
-    VALUES (NEW.user_id, 'db', 'notify_proposal_trigger', SQLERRM,
-            jsonb_build_object('proposal_id', NEW.id, 'event', v_event));
+    BEGIN
+      INSERT INTO public.system_logs (user_id, platform, scope, message, metadata)
+      VALUES (NEW.user_id, 'db', 'notify_proposal_trigger', SQLERRM,
+              jsonb_build_object('proposal_id', NEW.id, 'event', v_event));
+    EXCEPTION WHEN OTHERS THEN
+      RAISE LOG 'notify_proposal_status_change: %', SQLERRM;
+    END;
   END;
 
   RETURN NEW;

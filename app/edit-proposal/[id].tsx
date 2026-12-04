@@ -28,6 +28,7 @@ import {
   ProposalOption,
   isOptionsProError,
   normalizeOptions,
+  optionsChanged,
   useProposalOptions,
 } from '../../lib/proposalOptions';
 import {
@@ -55,6 +56,8 @@ export default function EditProposal() {
   const proposalOptions = useProposalOptions(selectedItems, setSelectedItems);
   const loadOptions = proposalOptions.load;
   const [isPro, setIsPro] = useState(false);
+  const [savedOptions, setSavedOptions] = useState<unknown>(null);
+  const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -152,7 +155,9 @@ export default function EditProposal() {
           });
           setSelectedItems(initialItems);
           // Proposta com opções: abre na recomendada, com as abas carregadas.
-          loadOptions(normalizeOptions(prop.options));
+          loadOptions(normalizeOptions(prop.options), prop.chosen_option_id);
+          setSavedOptions(prop.options ?? null);
+          setChosenOptionId(prop.chosen_option_id || null);
         }
       } catch (err) {
         reportAppError('editProposal.loadData', err, { proposalId });
@@ -270,8 +275,11 @@ export default function EditProposal() {
         return;
       }
       optionsPayload = built.options;
-      optionMain = built.main;
+      // Já aprovada: items/value seguem a opção que o cliente escolheu, não a recomendada.
+      optionMain = built.options.find((o) => o.id === chosenOptionId) || built.main;
     }
+    // Só manda `options` se mudou (Pro vencido ainda edita texto de proposta com opções).
+    const sendOptions = optionsChanged(optionsPayload, savedOptions);
 
     setSaving(true);
     try {
@@ -318,7 +326,7 @@ export default function EditProposal() {
         client_name: clientName.trim(),
         items: optionMain ? optionMain.items : itemsArray,
         value: optionMain ? optionMain.value : finalTotal,
-        options: optionsPayload,
+        ...(sendOptions ? { options: optionsPayload } : {}),
         service_type: `${mainService.category || 'Serviço'} · ${positiveItems.length} ${
           positiveItems.length === 1 ? 'item' : 'itens'
         }`,

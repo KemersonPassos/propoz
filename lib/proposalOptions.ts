@@ -171,9 +171,9 @@ export function useProposalOptions(
     [active, drafts, setSelectedItems, withCurrent]
   );
 
-  /** Carrega opções salvas (edição); a aba ativa vira a recomendada. */
+  /** Carrega opções salvas (edição); abre na escolhida pelo cliente ou na recomendada. */
   const load = useCallback(
-    (options: ProposalOption[]) => {
+    (options: ProposalOption[], preferId?: string | null) => {
       if (options.length < 2) return;
       const loaded = options.map((o) => ({
         id: o.id,
@@ -181,7 +181,8 @@ export function useProposalOptions(
         recommended: o.recommended,
         selected: selectionFromItems(o.items),
       }));
-      const idx = Math.max(0, loaded.findIndex((d) => d.recommended));
+      const chosenIdx = preferId ? loaded.findIndex((d) => d.id === preferId) : -1;
+      const idx = chosenIdx >= 0 ? chosenIdx : Math.max(0, loaded.findIndex((d) => d.recommended));
       setDrafts(loaded);
       setActive(idx);
       setSelectedItems({ ...loaded[idx].selected });
@@ -219,4 +220,28 @@ export function useProposalOptions(
   );
 
   return { drafts, active, enabled, enable, disable, switchTo, rename, setRecommended, remove, load, buildPayload, totals };
+}
+
+/** Resumo comparável (ignora o texto da linha de desconto e campos extras dos itens). */
+function optionsSignature(options: ProposalOption[]): string {
+  return JSON.stringify(
+    options.map((o) => ({
+      id: o.id,
+      label: o.label,
+      recommended: o.recommended,
+      value: Math.round(Number(o.value) * 100),
+      items: o.items.map((it: any) => [
+        it?.isDiscount || Number(it?.price) < 0 ? '__discount__' : String(it?.id ?? it?.name ?? ''),
+        Number(it?.qty) || 1,
+        Math.round((Number(it?.price) || 0) * 100),
+      ]),
+    }))
+  );
+}
+
+/** true quando as opções montadas na tela diferem das salvas. */
+export function optionsChanged(built: ProposalOption[] | null, saved: unknown): boolean {
+  const before = normalizeOptions(saved);
+  if (!built || built.length === 0) return before.length > 0;
+  return optionsSignature(built) !== optionsSignature(before);
 }
