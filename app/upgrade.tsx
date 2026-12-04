@@ -46,8 +46,9 @@ export default function ProactiveUpgradeScreen() {
   }, []);
 
   const benefits = [
-    { text: 'Orçamentos e propostas ilimitadas', isSoon: false },
-    { text: 'Aviso de leitura em tempo real', isSoon: false },
+    { text: 'Propostas ilimitadas', isSoon: false },
+    { text: 'Aviso no celular quando o cliente abre a proposta', isSoon: false },
+    { text: 'Opções de pacote para o cliente escolher', isSoon: false },
     { text: 'Sugestão de follow-up inteligente', isSoon: false },
     { text: 'Suporte prioritário', isSoon: false },
     { text: 'Templates profissionais', isSoon: true },
@@ -117,6 +118,7 @@ export default function ProactiveUpgradeScreen() {
               <Text style={styles.pricingPeriod}> /mês</Text>
             </Text>
             <Text style={styles.pricingSub}>Menos de R$ 1 por dia. Sem taxas surpresas.</Text>
+            <Text style={styles.noAdsText}>Sem anúncios. Nem no plano grátis.</Text>
           </View>
         </ResponsiveContainer>
       </ScrollView>
@@ -306,6 +308,12 @@ const styles = StyleSheet.create({
     color: C.muted,
     marginTop: 6,
     fontWeight: '500',
+  },
+  noAdsText: {
+    fontSize: 12,
+    color: C.blueText,
+    marginTop: 4,
+    fontWeight: '700',
   },
   footer: {
     paddingHorizontal: 20,
