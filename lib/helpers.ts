@@ -244,9 +244,19 @@ export async function exportProposalPdf(proposal: any, profile: any): Promise<vo
         printWindow.document.write(htmlTemplate);
         printWindow.document.close();
         printWindow.focus();
-        setTimeout(() => {
+        // Espera imagens (logo) carregarem antes de abrir o diálogo de impressão/salvar PDF.
+        let printed = false;
+        const doPrint = () => {
+          if (printed) return;
+          printed = true;
           printWindow.print();
-        }, 350);
+        };
+        if (printWindow.document.readyState === 'complete') {
+          setTimeout(doPrint, 150);
+        } else {
+          printWindow.addEventListener('load', () => setTimeout(doPrint, 150));
+          setTimeout(doPrint, 2500); // segurança caso o load não dispare
+        }
         return;
       }
 
@@ -275,7 +285,24 @@ export async function exportProposalPdf(proposal: any, profile: any): Promise<vo
       }
     }
 
-    const { uri } = await Print.printToFileAsync({ html: htmlTemplate });
+    // O expo-print grava no cache raiz do app, que o expo-sharing não tem permissão de ler
+    // ("Not allowed to read file under given URL"). Gera em base64 e grava o PDF no
+    // cacheDirectory do expo-file-system, que o expo-sharing sempre consegue ler.
+    const { base64 } = await Print.printToFileAsync({ html: htmlTemplate, base64: true });
+    if (!base64) throw new Error('Não foi possível gerar o PDF.');
+
+    const safeClient = String(proposal?.client_name || 'cliente')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'cliente';
+    const uri = `${FileSystem.cacheDirectory}proposta-${safeClient}-${Date.now()}.pdf`;
+    await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+
+    if (!(await Sharing.isAvailableAsync())) {
+      throw new Error('Compartilhamento não disponível neste dispositivo.');
+    }
     await Sharing.shareAsync(uri, {
       mimeType: 'application/pdf',
       dialogTitle: 'Compartilhar Proposta',
