@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import Feather from './FeatherIcon';
 import React from 'react';
 import { C } from '../../constants/colors';
 
