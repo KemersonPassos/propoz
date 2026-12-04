@@ -86,40 +86,33 @@ export default function ViewProposal() {
         throw new Error('Identificador de proposta inválido');
       }
 
-      const query = supabase.from('proposals').select('*');
-      const { data: propData, error: propError } = UUID_REGEX.test(cleanId)
-        ? await query.or(`share_id.eq.${cleanId},id.eq.${cleanId}`).maybeSingle()
-        : await query.eq('share_id', cleanId).maybeSingle();
+      if (!UUID_REGEX.test(cleanId)) {
+        throw new Error('Identificador de proposta inválido');
+      }
 
-      if (propError || !propData) {
+      // RPC com escopo mínimo: devolve só esta proposta + dados públicos do prestador.
+      const { data: publicData, error: propError } = await supabase.rpc('get_public_proposal', {
+        p_ref: cleanId,
+      });
+
+      if (propError || !publicData?.proposal) {
         setFetchError(propError?.message || 'Proposta não encontrada');
         throw propError || new Error('Proposta não encontrada');
       }
 
-      const pureProposal = { ...propData };
+      const pureProposal = { ...publicData.proposal };
+      setVendor(publicData.vendor || {});
 
-      const [{ data: sessionData }, profRes] = await Promise.all([
-        supabase.auth.getSession(),
-        pureProposal.user_id
-          ? supabase.from('profiles').select('*').eq('id', pureProposal.user_id).maybeSingle()
-          : Promise.resolve({ data: null }),
-      ]);
-
-      setVendor(profRes.data || {});
-
-      const ownerViewing =
-        preview === '1' ||
-        (!!sessionData?.session?.user?.id && sessionData.session.user.id === pureProposal.user_id);
+      const ownerViewing = preview === '1' || Boolean(publicData.is_owner);
       setIsOwnerPreview(ownerViewing);
 
       if (!ownerViewing && (pureProposal.status === 'aguardando' || pureProposal.status === 'enviada')) {
-        const { error: updateError } = await supabase
-          .from('proposals')
-          .update({ status: 'visualizada', updated_at: new Date().toISOString() })
-          .eq('id', pureProposal.id);
+        const { data: newStatus, error: updateError } = await supabase.rpc('mark_proposal_viewed', {
+          p_ref: cleanId,
+        });
 
-        if (!updateError) {
-          pureProposal.status = 'visualizada';
+        if (!updateError && newStatus) {
+          pureProposal.status = newStatus;
         }
       }
 
@@ -136,10 +129,9 @@ export default function ViewProposal() {
     if (!proposal) return;
     try {
       setApproving(true);
-      const { error } = await supabase
-        .from('proposals')
-        .update({ status: 'fechada', updated_at: new Date().toISOString() })
-        .eq('id', proposal.id);
+      const { error } = await supabase.rpc('approve_public_proposal', {
+        p_ref: proposal.share_id || proposal.id,
+      });
 
       if (error) throw error;
 
