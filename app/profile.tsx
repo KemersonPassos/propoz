@@ -21,8 +21,10 @@ import {
   DEFAULT_APP_CONFIG,
   fetchAppConfig,
   getEffectiveFreeLimit,
+  seedServicesForCategories,
 } from '../lib/appConfig';
 import { isProActive, showAlert, uploadCompanyLogo } from '../lib/helpers';
+import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
 
 const DEFAULT_CATEGORIES = ['CFTV', 'REDES', 'AUTOMAÇÃO', 'ELÉTRICA', 'OUTRO'];
@@ -169,7 +171,21 @@ export default function ProfileScreen() {
         city: city.trim(),
         service_category: categoryValue,
       }));
-      showAlert('Sucesso', 'Informações da empresa e categorias atualizadas!');
+
+      // Categoria selecionada sem nenhum serviço: copia os serviços-modelo dela para o catálogo.
+      let seeded = 0;
+      try {
+        seeded = await seedServicesForCategories(user.id, selectedCategories);
+      } catch (seedError) {
+        reportAppError('profile.seedServicesForCategories', seedError, { selectedCategories });
+      }
+
+      showAlert(
+        'Sucesso',
+        seeded > 0
+          ? `Informações salvas! ${seeded} ${seeded === 1 ? 'serviço foi adicionado' : 'serviços foram adicionados'} ao seu catálogo para as categorias selecionadas.`
+          : 'Informações da empresa e categorias atualizadas!'
+      );
     } catch (error: any) {
       showAlert('Erro', error.message || 'Não foi possível salvar.');
     } finally {

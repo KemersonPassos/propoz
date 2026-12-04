@@ -21,6 +21,7 @@ import { CatalogListSkeleton } from '../components/ui/Skeleton';
 import { C, SHADOWS } from '../constants/colors';
 import { FONT_DISPLAY, TABULAR_NUMS } from '../constants/typography';
 import { showAlert } from '../lib/helpers';
+import { normalizeCategoryKey, parseProfileCategoryKeys } from '../lib/appConfig';
 import { supabase } from '../lib/supabase';
 
 function fmtPrice(price: number): string {
@@ -83,37 +84,31 @@ export default function ServicesScreen() {
           .order('name'),
       ]);
 
-      let selectedCategories: string[] = [];
-      const rawCats = profileRes.data?.service_category;
-      if (rawCats && typeof rawCats === 'string' && rawCats.length > 0) {
-        selectedCategories = rawCats
-          .split(',')
-          .map((c: string) => c.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())
-          .filter(Boolean);
-      }
+      // As categorias do perfil só definem a ordem: nenhum serviço do usuário fica escondido
+      // (a Nova Proposta mostra todos, então esconder aqui deixava o catálogo inconsistente).
+      const selectedCategories = parseProfileCategoryKeys(profileRes.data?.service_category);
 
       if (servicesRes.data) {
         const map: Record<string, ServiceItem[]> = {};
-        const hasFilter = selectedCategories.length > 0;
 
         servicesRes.data.forEach((svc: any) => {
           const rawCat = svc.category || 'GERAL';
-          const normalizedCat = rawCat.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-
-          if (!hasFilter || selectedCategories.includes(normalizedCat)) {
-            const displayKey = rawCat.trim().toUpperCase();
-            if (!map[displayKey]) map[displayKey] = [];
-            map[displayKey].push({
-              id: svc.id,
-              name: svc.name,
-              price: Number(svc.price) || 0,
-              category: rawCat,
-              description: svc.description || '',
-            });
-          }
+          const displayKey = rawCat.trim().toUpperCase();
+          if (!map[displayKey]) map[displayKey] = [];
+          map[displayKey].push({
+            id: svc.id,
+            name: svc.name,
+            price: Number(svc.price) || 0,
+            category: rawCat,
+            description: svc.description || '',
+          });
         });
+        const rank = (key: string) => {
+          const idx = selectedCategories.indexOf(normalizeCategoryKey(key));
+          return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+        };
         const sectionList: SectionData[] = Object.keys(map)
-          .sort()
+          .sort((x, y) => rank(x) - rank(y) || x.localeCompare(y, 'pt-BR'))
           .map((key) => ({ title: key, data: map[key] }));
         setSections(sectionList);
       }
@@ -142,11 +137,10 @@ export default function ServicesScreen() {
       const user = session?.user;
       if (!user) return;
 
-      if (id) {
-        await supabase.from('services').update(payload).eq('id', id).eq('user_id', user.id);
-      } else {
-        await supabase.from('services').insert([{ ...payload, user_id: user.id }]);
-      }
+      const { error } = id
+        ? await supabase.from('services').update(payload).eq('id', id).eq('user_id', user.id)
+        : await supabase.from('services').insert([{ ...payload, user_id: user.id }]);
+      if (error) throw error;
       setModalVisible(false);
       resetForm();
       fetchServices();

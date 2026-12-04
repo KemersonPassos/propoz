@@ -181,3 +181,59 @@ export function formatBRLPrice(val: number): string {
     maximumFractionDigits: 2,
   });
 }
+
+/** Chave de comparação de categoria: sem acento, maiúscula, sem espaços nas pontas. */
+export function normalizeCategoryKey(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase();
+}
+
+/** Lê `profiles.service_category` (texto "A, B" ou array) como lista de chaves normalizadas. */
+export function parseProfileCategoryKeys(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',')
+      : [];
+  return Array.from(new Set(list.map(normalizeCategoryKey).filter(Boolean)));
+}
+
+/**
+ * Quando o usuário liga uma categoria nova no perfil e ainda não tem nenhum serviço nela,
+ * copia os serviços-modelo dessa categoria para o catálogo dele (mesmo fluxo do onboarding).
+ * Retorna quantos serviços foram criados.
+ */
+export async function seedServicesForCategories(userId: string, categories: string[]): Promise<number> {
+  const wanted = Array.from(new Set(categories.map(normalizeCategoryKey).filter(Boolean)));
+  if (!userId || wanted.length === 0) return 0;
+
+  const { data: existing, error: existingError } = await supabase
+    .from('services')
+    .select('category')
+    .eq('user_id', userId);
+  if (existingError) throw existingError;
+
+  const alreadyHas = new Set((existing || []).map((r: any) => normalizeCategoryKey(r.category)));
+  const missing = wanted.filter((key) => !alreadyHas.has(key));
+  if (missing.length === 0) return 0;
+
+  const templates = await fetchCatalogTemplates();
+  const rows = templates
+    .filter((t) => missing.includes(normalizeCategoryKey(t.category)))
+    .map((t) => ({
+      user_id: userId,
+      name: t.name,
+      description: t.description,
+      price: Number(t.suggested_price) || 0,
+      category: t.category,
+      is_active: true,
+    }));
+  if (rows.length === 0) return 0;
+
+  const { error } = await supabase.from('services').insert(rows);
+  if (error) throw error;
+  return rows.length;
+}
