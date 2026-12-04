@@ -7,6 +7,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { Alert, Platform } from 'react-native';
 import { reportAppError } from './logger';
 import { supabase } from './supabase';
@@ -35,7 +36,7 @@ export async function configurePushNotifications(): Promise<void> {
     await Notifications.setNotificationChannelAsync(PUSH_CHANNEL_ID, {
       name: 'Propostas',
       description: 'Aviso quando o cliente abre ou aprova uma proposta',
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#1A56DB',
     });
