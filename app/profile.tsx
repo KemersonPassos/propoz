@@ -28,6 +28,7 @@ import {
 import { isProActive, showAlert, uploadCompanyLogo } from '../lib/helpers';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
+import { unregisterPushToken } from '../lib/pushNotifications';
 
 const DEFAULT_CATEGORIES = ['CFTV', 'REDES', 'AUTOMAÇÃO', 'ELÉTRICA', 'OUTRO'];
 
@@ -277,6 +278,7 @@ export default function ProfileScreen() {
   }
 
   async function handleSignOut() {
+    await unregisterPushToken();
     const { error } = await supabase.auth.signOut();
     if (!error) router.replace('/');
   }

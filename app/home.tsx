@@ -44,6 +44,7 @@ import {
   showAlert,
 } from '../lib/helpers';
 import { supabase } from '../lib/supabase';
+import { unregisterPushToken } from '../lib/pushNotifications';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -400,6 +401,7 @@ export default function Home() {
           <TouchableOpacity
             style={{ paddingVertical: 12, alignItems: 'center' }}
             onPress={async () => {
+              await unregisterPushToken();
               await supabase.auth.signOut();
               router.replace('/');
             }}

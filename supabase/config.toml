@@ -14,3 +14,9 @@ entrypoint = "./functions/asaas-webhook/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/abacate-webhook/index.ts"
+
+[functions.notify-proposal]
+enabled = true
+# Chamada pelo banco (pg_net) com header secreto, não com JWT de usuário.
+verify_jwt = false
+entrypoint = "./functions/notify-proposal/index.ts"

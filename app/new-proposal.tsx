@@ -45,6 +45,7 @@ import { formatQtyUnit, isKitItem, normalizeUnit } from '../lib/units';
 import { KitBadge, KitComponentsList } from '../components/proposal/KitInfo';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
+import { maybeAskPushPermission } from '../lib/pushNotifications';
 
 const BrandLogoFallback = () => (
   <View style={s.logoContainer}>
@@ -1180,6 +1181,8 @@ export default function NewProposal() {
                 onPress={() => {
                   setShowSuccess(false);
                   router.replace('/proposals');
+                  // Depois do primeiro envio: explica e pede permissão de notificação (só Pro recebe push).
+                  maybeAskPushPermission(isProActive(profile));
                 }}
               >
                 <Text style={{ color: C.muted, fontWeight: '700', fontSize: 15 }}>Concluir</Text>
