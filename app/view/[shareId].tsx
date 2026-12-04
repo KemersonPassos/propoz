@@ -29,9 +29,10 @@ import {
   showAlert,
   UUID_REGEX,
 } from '../../lib/helpers';
-import { formatQtyUnit, isKitItem } from '../../lib/units';
+import { formatQtyUnit, isKitItem, normalizeTechSpecs } from '../../lib/units';
 import { KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoGallery from '../../components/proposal/PhotoGallery';
+import { TechSpecsList } from '../../components/proposal/TechSpecs';
 import { normalizePhotos } from '../../lib/proposalPhotos';
 import { reportAppError } from '../../lib/logger';
 import { supabase } from '../../lib/supabase';
@@ -345,6 +346,12 @@ export default function ViewProposal() {
                 </Text>
               </View>
             </View>
+
+            {normalizeTechSpecs(proposal.tech_specs).length > 0 && (
+              <View style={[s.card, { padding: 18 }]}>
+                <TechSpecsList specs={proposal.tech_specs} />
+              </View>
+            )}
 
             {normalizePhotos(proposal.photos).length > 0 && (
               <View style={[s.card, { padding: 18 }]}>

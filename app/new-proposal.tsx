@@ -41,13 +41,14 @@ import {
   showFreeLimitAlert,
   startOfMonthSaoPaulo,
 } from '../lib/helpers';
-import { formatQtyUnit, isKitItem, normalizeUnit } from '../lib/units';
+import { TechSpec, formatQtyUnit, isKitItem, normalizeTechSpecs, normalizeUnit } from '../lib/units';
 import { KitBadge, KitComponentsList } from '../components/proposal/KitInfo';
 import { reportAppError } from '../lib/logger';
 import { supabase } from '../lib/supabase';
 import { maybeAskPushPermission } from '../lib/pushNotifications';
 import { PhotoDraft, syncProposalPhotos } from '../lib/proposalPhotos';
 import PhotoPicker from '../components/proposal/PhotoPicker';
+import TechSpecs from '../components/proposal/TechSpecs';
 
 const BrandLogoFallback = () => (
   <View style={s.logoContainer}>
@@ -103,6 +104,7 @@ export default function NewProposal() {
   const [garantia, setGarantia] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [photoDrafts, setPhotoDrafts] = useState<PhotoDraft[]>([]);
+  const [techSpecs, setTechSpecs] = useState<TechSpec[]>([]);
 
   // Edição de preço
   const [editingService, setEditingService] = useState<any>(null);
@@ -440,6 +442,7 @@ export default function NewProposal() {
         warranty: garantia,
         execution_time: prazo,
         notes: observacoes,
+        ...(normalizeTechSpecs(techSpecs).length > 0 ? { tech_specs: normalizeTechSpecs(techSpecs) } : {}),
       };
 
       let { data, error } = await supabase
@@ -496,6 +499,7 @@ export default function NewProposal() {
           execution_time: prazo,
           notes: observacoes,
           photos: savedPhotos,
+          tech_specs: normalizeTechSpecs(techSpecs),
         });
 
         setTimeout(() => {
@@ -855,6 +859,12 @@ export default function NewProposal() {
             >
               <Text style={s.btnGhostText}>Gerenciar serviços no catálogo →</Text>
             </TouchableOpacity>
+
+            <TechSpecs
+              categories={Object.values(selectedItems).map((it: any) => String(it.category || ''))}
+              value={techSpecs}
+              onChange={setTechSpecs}
+            />
 
             <PhotoPicker value={photoDrafts} onChange={setPhotoDrafts} />
 

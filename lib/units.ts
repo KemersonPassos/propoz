@@ -49,3 +49,19 @@ export function normalizeComponents(raw: unknown): KitComponent[] {
 export function isKitItem(item: any): boolean {
   return Boolean(item?.is_kit) && normalizeComponents(item?.components).length > 0;
 }
+
+// ---------- Detalhes técnicos (Tarefa 4) ----------
+
+export type TechSpec = { label: string; value: string };
+
+/** Só pares com rótulo e valor preenchidos (vazio não aparece para o cliente). */
+export function normalizeTechSpecs(raw: unknown): TechSpec[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((s: any) => ({
+      label: String(s?.label ?? '').trim().slice(0, 80),
+      value: String(s?.value ?? '').trim().slice(0, 200),
+    }))
+    .filter((s) => s.label.length > 0 && s.value.length > 0)
+    .slice(0, 20);
+}

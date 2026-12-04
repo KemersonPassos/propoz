@@ -19,9 +19,10 @@ import ResponsiveContainer from '../../components/ui/ResponsiveContainer';
 import { C, SHADOWS } from '../../constants/colors';
 import { FONT_DISPLAY, TABULAR_NUMS } from '../../constants/typography';
 import { showAlert } from '../../lib/helpers';
-import { isKitItem, normalizeUnit } from '../../lib/units';
+import { TechSpec, isKitItem, normalizeTechSpecs, normalizeUnit } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoPicker from '../../components/proposal/PhotoPicker';
+import TechSpecs from '../../components/proposal/TechSpecs';
 import {
   PhotoDraft,
   ProposalPhoto,
@@ -59,6 +60,7 @@ export default function EditProposal() {
   const [observacoes, setObservacoes] = useState('');
   const [photoDrafts, setPhotoDrafts] = useState<PhotoDraft[]>([]);
   const [previousPhotos, setPreviousPhotos] = useState<ProposalPhoto[]>([]);
+  const [techSpecs, setTechSpecs] = useState<TechSpec[]>([]);
 
   // Item avulso & edição de preço
   const [customModalVisible, setCustomModalVisible] = useState(false);
@@ -109,6 +111,7 @@ export default function EditProposal() {
         setObservacoes(prop.notes || '');
         setPreviousPhotos(normalizePhotos(prop.photos));
         setPhotoDrafts(draftsFromPhotos(prop.photos));
+        setTechSpecs(normalizeTechSpecs(prop.tech_specs));
 
         if (prop.client_id) {
           const { data: cl } = await supabase
@@ -295,6 +298,7 @@ export default function EditProposal() {
         execution_time: prazo,
         warranty: garantia,
         notes: observacoes,
+        tech_specs: normalizeTechSpecs(techSpecs),
       };
 
       let { error } = await supabase
@@ -467,6 +471,12 @@ export default function EditProposal() {
                 </View>
               );
             })}
+
+            <TechSpecs
+              categories={Object.values(selectedItems).map((it: any) => String(it.category || ''))}
+              value={techSpecs}
+              onChange={setTechSpecs}
+            />
 
             <PhotoPicker value={photoDrafts} onChange={setPhotoDrafts} />
 

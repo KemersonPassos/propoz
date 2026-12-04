@@ -445,6 +445,9 @@ export async function duplicateProposal(source: any, userId: string, select = '*
     notes: source.notes || '',
     service_type: source.service_type || 'Serviço',
   };
+  if (Array.isArray(source.tech_specs) && source.tech_specs.length > 0) {
+    copyPayload.tech_specs = source.tech_specs;
+  }
 
   let { data, error } = await supabase
     .from('proposals')

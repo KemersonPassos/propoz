@@ -26,9 +26,10 @@ import {
   showAlert,
   showFreeLimitAlert,
 } from '../../lib/helpers';
-import { formatQtyUnit, isKitItem } from '../../lib/units';
+import { formatQtyUnit, isKitItem, normalizeTechSpecs } from '../../lib/units';
 import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoGallery from '../../components/proposal/PhotoGallery';
+import { TechSpecsList } from '../../components/proposal/TechSpecs';
 import { supabase } from '../../lib/supabase';
 
 export default function ProposalDetails() {
@@ -292,6 +293,12 @@ export default function ProposalDetails() {
             </View>
           </View>
 
+          {normalizeTechSpecs(proposal.tech_specs).length > 0 && (
+            <View style={styles.specsCard}>
+              <TechSpecsList specs={proposal.tech_specs} />
+            </View>
+          )}
+
           <View style={{ marginTop: 18 }}>
             <PhotoGallery photos={proposal.photos} />
           </View>
@@ -406,6 +413,14 @@ export default function ProposalDetails() {
 }
 
 const styles = StyleSheet.create({
+  specsCard: {
+    marginTop: 18,
+    backgroundColor: '#fff',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 16,
+  },
   container: { flex: 1, backgroundColor: C.canvas },
   headerTopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
   iconBox: {

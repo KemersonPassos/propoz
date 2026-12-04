@@ -1,5 +1,5 @@
 import { normalizePhotos, photoPublicUrl } from './proposalPhotos';
-import { formatQtyUnit, isKitItem, normalizeComponents } from './units';
+import { formatQtyUnit, isKitItem, normalizeComponents, normalizeTechSpecs } from './units';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -34,6 +34,7 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
   const paymentMethod = escapeHtml(proposalData.payment_method || '');
   const items: any[] = Array.isArray(proposalData.items) ? proposalData.items : [];
   const photos = normalizePhotos(proposalData.photos);
+  const techSpecs = normalizeTechSpecs(proposalData.tech_specs);
 
   const discountTotal = items.reduce((acc: number, item: any) => {
     const lt = (Number(item.price) || 0) * (Number(item.qty) || 1);
@@ -254,6 +255,11 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
     line-height: 1.3;
   }
   .item-desc { font-size: 12px; color: #64748b; margin-top: 2px; }
+  .specs { padding: 0 20px 14px; }
+  .spec-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #F1F5F9; font-size: 13px; }
+  .spec-row:last-child { border-bottom: none; }
+  .spec-label { color: #64748b; }
+  .spec-value { color: #0f172a; font-weight: 600; text-align: right; }
   .photo-grid { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 18px; }
   .photo-cell { width: calc(25% - 8px); page-break-inside: avoid; }
   .photo-cell img { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; border: 1px solid #E8EEF5; }
@@ -439,6 +445,16 @@ export function generateProposalPdfHtml(proposalData: any, profileData: any): st
       <div class="total-value">R$ ${fmtBRL(totalValue)}</div>
     </div>
   </div>
+
+  <!-- DETALHES TÉCNICOS -->
+  ${techSpecs.length > 0 ? `
+  <div class="card">
+    <div class="card-title">Detalhes técnicos</div>
+    <div class="specs">
+      ${techSpecs.map((t) => `<div class="spec-row"><span class="spec-label">${escapeHtml(t.label)}</span><span class="spec-value">${escapeHtml(t.value)}</span></div>`).join('')}
+    </div>
+  </div>
+  ` : ''}
 
   <!-- FOTOS DO LOCAL -->
   ${photos.length > 0 ? `
