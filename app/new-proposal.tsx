@@ -61,6 +61,42 @@ const BrandLogoFallback = () => (
   </View>
 );
 
+// Quantidade digitável no contador (ex.: 20 m de cabo, 5 câmeras) sem precisar tocar no + várias vezes.
+function QtyInput({
+  qty,
+  allowDecimal,
+  onCommit,
+}: {
+  qty: number;
+  allowDecimal: boolean;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(qty || 0).replace('.', ',');
+  const commit = () => {
+    if (draft === null) return;
+    const parsed = parseFloat(draft.replace(',', '.'));
+    let n = Number.isFinite(parsed) ? parsed : 0;
+    n = allowDecimal ? Math.round(n * 100) / 100 : Math.round(n);
+    setDraft(null);
+    onCommit(Math.min(Math.max(0, n), 99999));
+  };
+  return (
+    <TextInput
+      value={shown}
+      onFocus={() => setDraft(qty ? String(qty).replace('.', ',') : '')}
+      onChangeText={(t) => setDraft(t.replace(allowDecimal ? /[^0-9,.]/g : /[^0-9]/g, ''))}
+      onBlur={commit}
+      onSubmitEditing={commit}
+      keyboardType={allowDecimal ? 'decimal-pad' : 'number-pad'}
+      returnKeyType="done"
+      selectTextOnFocus
+      maxLength={8}
+      style={[s.qtyText, s.qtyInput, TABULAR_NUMS]}
+    />
+  );
+}
+
 export default function NewProposal() {
   const { width } = useWindowDimensions();
   const isWide = width >= 768;
@@ -212,6 +248,21 @@ export default function NewProposal() {
           price: existing?.price ?? Number(service.price) ?? 0,
           qty: newQty,
         },
+      };
+    });
+  };
+
+  const setQuantity = (service: any, qty: number) => {
+    setSelectedItems((prev) => {
+      if (qty <= 0) {
+        const next = { ...prev };
+        delete next[service.id];
+        return next;
+      }
+      const existing = prev[service.id];
+      return {
+        ...prev,
+        [service.id]: { ...service, price: existing?.price ?? Number(service.price) ?? 0, qty },
       };
     });
   };
@@ -885,7 +936,11 @@ export default function NewProposal() {
                         <TouchableOpacity onPress={() => updateQuantity(item, -1)} style={s.stepBtn}>
                           <Text style={s.stepText}>−</Text>
                         </TouchableOpacity>
-                        <Text style={[s.qtyText, TABULAR_NUMS]}>{qty || '0'}</Text>
+                        <QtyInput
+                          qty={qty}
+                          allowDecimal={normalizeUnit(item.unit) === 'm'}
+                          onCommit={(n) => setQuantity(item, n)}
+                        />
                         <TouchableOpacity
                           onPress={() => updateQuantity(item, 1)}
                           style={[s.stepBtn, { backgroundColor: C.blue, borderColor: C.blue }]}
@@ -1600,6 +1655,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   stepText: { color: C.blue, fontSize: 16, fontWeight: '700' },
+  qtyInput: { minWidth: 44, paddingVertical: 2, paddingHorizontal: 4 },
   qtyText: { minWidth: 20, textAlign: 'center', fontSize: 14, fontWeight: '800', color: C.ink },
   discountCard: {
     marginTop: 14,
