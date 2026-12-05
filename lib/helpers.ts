@@ -234,6 +234,28 @@ export function getValidityStatus(
   };
 }
 
+const PDF_TIMEOUT_MS = 20000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('Tempo esgotado ao gerar o PDF. Verifique sua conexão e tente de novo.')),
+      ms
+    );
+    promise.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
+// Remove tudo que obriga o WebView a ir na internet (fontes e imagens remotas).
+function stripExternalResources(html: string): string {
+  return html
+    .replace(/<link\b[^>]*>/gi, '')
+    .replace(/<img\b[^>]*src=["']https?:[^>]*>/gi, '');
+}
+
 export async function exportProposalPdf(proposal: any, profile: any): Promise<void> {
   try {
     const htmlTemplate = generateProposalPdfHtml(proposal, profile);
@@ -289,7 +311,23 @@ export async function exportProposalPdf(proposal: any, profile: any): Promise<vo
     // O expo-print grava no cache raiz do app, que o expo-sharing não tem permissão de ler
     // ("Not allowed to read file under given URL"). Gera em base64 e grava o PDF no
     // cacheDirectory do expo-file-system, que o expo-sharing sempre consegue ler.
-    const { base64 } = await Print.printToFileAsync({ html: htmlTemplate, base64: true });
+    // No Android o printToFileAsync só resolve depois que o WebView carrega tudo que o HTML
+    // pede (Google Fonts, logo, fotos). Em rede ruim isso pode nunca terminar e a tela fica
+    // presa em "Processando...". Por isso: limite de tempo e, se estourar, segunda tentativa
+    // sem nenhum recurso externo (fontes do sistema, sem imagens).
+    let base64: string | undefined;
+    try {
+      ({ base64 } = await withTimeout(
+        Print.printToFileAsync({ html: htmlTemplate, base64: true }),
+        PDF_TIMEOUT_MS
+      ));
+    } catch (firstErr) {
+      reportAppError('helpers.exportProposalPdf.firstAttempt', firstErr, { proposalId: proposal?.id });
+      ({ base64 } = await withTimeout(
+        Print.printToFileAsync({ html: stripExternalResources(htmlTemplate), base64: true }),
+        PDF_TIMEOUT_MS
+      ));
+    }
     if (!base64) throw new Error('Não foi possível gerar o PDF.');
 
     const safeClient = String(proposal?.client_name || 'cliente')

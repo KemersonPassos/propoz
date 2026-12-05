@@ -72,6 +72,7 @@ export default function NewProposal() {
   const [selectedItems, setSelectedItems] = useState<Record<string, any>>({});
   const proposalOptions = useProposalOptions(selectedItems, setSelectedItems);
   const [loading, setLoading] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [savedProposalData, setSavedProposalData] = useState<any>(null);
@@ -545,12 +546,12 @@ export default function NewProposal() {
 
   const handleExportPdf = async (proposalData: any) => {
     try {
-      setLoading(true);
+      setPdfLoading(true);
       await exportProposalPdf(proposalData, profile);
     } catch (e: any) {
       showAlert('Erro', 'Falha ao gerar o PDF da proposta. ' + (e?.message || ''));
     } finally {
-      setLoading(false);
+      setPdfLoading(false);
     }
   };
 
@@ -1185,15 +1186,15 @@ export default function NewProposal() {
                   </View>
                 </View>
 
-                <TouchableOpacity style={s.btnPdf} onPress={handleExportPDFPreview} disabled={loading}>
-                  <Text style={s.btnPdfTxt}>{loading ? 'Processando...' : 'Exportar para PDF'}</Text>
+                <TouchableOpacity style={s.btnPdf} onPress={handleExportPDFPreview} disabled={loading || pdfLoading}>
+                  <Text style={s.btnPdfTxt}>{pdfLoading ? 'Gerando PDF...' : 'Exportar para PDF'}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={s.btnSend} onPress={() => handleSave(true)} disabled={loading}>
+                <TouchableOpacity style={s.btnSend} onPress={() => handleSave(true)} disabled={loading || pdfLoading}>
                   <Text style={s.btnSendTxt}>{loading ? 'Salvando...' : 'Salvar e Enviar Proposta'}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={s.btnSaveOnly} onPress={() => handleSave(false)} disabled={loading}>
+                <TouchableOpacity style={s.btnSaveOnly} onPress={() => handleSave(false)} disabled={loading || pdfLoading}>
                   <Text style={s.btnSaveOnlyTxt}>Apenas Salvar no Sistema</Text>
                 </TouchableOpacity>
               </ResponsiveContainer>
