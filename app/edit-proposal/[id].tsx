@@ -24,6 +24,7 @@ import { KitBadge, KitComponentsList } from '../../components/proposal/KitInfo';
 import PhotoPicker from '../../components/proposal/PhotoPicker';
 import TechSpecs from '../../components/proposal/TechSpecs';
 import OptionsBuilder from '../../components/proposal/OptionsBuilder';
+import QtyInput from '../../components/proposal/QtyInput';
 import {
   ProposalOption,
   isOptionsProError,
@@ -187,6 +188,21 @@ export default function EditProposal() {
           price: existing?.price ?? Number(service.price) ?? 0,
           qty: newQty,
         },
+      };
+    });
+  };
+
+  const setQuantity = (service: any, qty: number) => {
+    setSelectedItems((prev) => {
+      if (qty <= 0) {
+        const next = { ...prev };
+        delete next[service.id];
+        return next;
+      }
+      const existing = prev[service.id];
+      return {
+        ...prev,
+        [service.id]: { ...service, price: existing?.price ?? Number(service.price) ?? 0, qty },
       };
     });
   };
@@ -479,7 +495,7 @@ export default function EditProposal() {
                       <TouchableOpacity style={styles.stepBtn} onPress={() => updateQuantity(item, -1)}>
                         <Text style={styles.stepTxt}>−</Text>
                       </TouchableOpacity>
-                      <Text style={[styles.qty, TABULAR_NUMS]}>{item.qty}</Text>
+                      <QtyInput qty={item.qty} unit={item.unit} onCommit={(n) => setQuantity(item, n)} style={styles.qty} />
                       <TouchableOpacity
                         style={[styles.stepBtn, { backgroundColor: C.blue, borderColor: C.blue }]}
                         onPress={() => updateQuantity(item, 1)}
@@ -526,7 +542,7 @@ export default function EditProposal() {
                     <TouchableOpacity style={styles.stepBtn} onPress={() => updateQuantity(item, -1)}>
                       <Text style={styles.stepTxt}>−</Text>
                     </TouchableOpacity>
-                    <Text style={[styles.qty, TABULAR_NUMS]}>{qty}</Text>
+                    <QtyInput qty={qty} unit={item.unit} onCommit={(n) => setQuantity(item, n)} style={styles.qty} />
                     <TouchableOpacity
                       style={[styles.stepBtn, { backgroundColor: C.blue, borderColor: C.blue }]}
                       onPress={() => updateQuantity(item, 1)}
